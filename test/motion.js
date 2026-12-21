@@ -62,7 +62,7 @@ function fixture(pointer = true) {
   function element() {
     const listeners = {}
     return {
-      setAttribute: noop, style: {}, classList: { add: noop, remove: noop, toggle: noop }, querySelectorAll: () => [],
+      setAttribute(k,v) { this[k] = v }, style: {setProperty(k,v) {this[k]=v}}, classList: { add: noop, remove: noop, toggle: noop }, querySelectorAll: () => [],
       addEventListener(type, fn) { listeners[type] = fn },
       fire(type, e) { if (listeners[type]) listeners[type](e) },
       setPointerCapture(id) { this.captured = id },
@@ -204,7 +204,8 @@ check('one tap for all three putts with varying planes, source binding and reset
   assert(!f.run("calibration.profile('orientation')"))
   assert.equal(f.emitted.length, 3)
   assert(f.emitted.every(e => e.type === 'motion_attempt' && e.data.ok && sanitize(e.data)))
-  assert.match(el.calServerStatus.textContent, /received #3/)
+  assert.match(el.serverStatus.textContent, /received #3/)
+  assert.equal(el.calServerStatus.textContent, 'Server received')
   el.stepButton.onclick()
   el.calibrate.onclick()
   el.resetProfile.onclick()
@@ -324,19 +325,20 @@ check('saved v1 calibration survives upgrade and reports incomplete swing travel
   assert(!attempt.bias)
 })
 
-function proGrip() {
+function proGrip(hand = 'right') {
   const f = fixture()
   f.elements.pro.onclick()
   f.elements.calibrate.onclick()
+  f.elements.hand.value = hand
+  f.elements.hand.onchange()
   f.elements.stepButton.onclick()
-  for (const axis of ['z', 'y']) {
-    for (const angle of [15, -15]) {
-      settlePro(f)
-      arc(angle, 60, axis).slice(0,38).forEach(s => f.sample(s))
-    }
+  const sign = hand === 'left' ? -1 : 1
+  for (const [axis,angle] of [['x',sign*15],['x',sign*8],['z',15],['z',-15]]) {
+    settlePro(f)
+    arc(angle, 60, axis).slice(0,38).forEach(s => f.sample(s))
   }
   for (const power of [8,20,35]) {
-    for (let i=0;i<3;i++) putt(f, power + i - 1)
+    for (let i=0;i<3;i++) putt(f, sign * (power + i - 1))
   }
   assert.equal(f.elements.stepProgress.value, 13, f.elements.stepStatus.textContent)
   f.elements.stepButton.onclick()
@@ -346,7 +348,7 @@ function proGrip() {
 
 function settlePro(f) {
   for (let i = 0; i < 135; i++) f.sample()
-  assert.equal(f.elements.stepStatus.textContent, 'Turn now')
+  assert.match(f.elements.stepStatus.textContent, /^(Swing back|Turn left|Turn right) now$/)
 }
 
 check('Pro needs its own calibration and leaves Arcade settings intact', () => {
@@ -365,22 +367,58 @@ check('Pro needs its own calibration and leaves Arcade settings intact', () => {
   assert.equal(f.run("calibration.profile('devicemotion').points[1]"), 0.8)
 })
 
-check('Pro right turn requires opposite direction and retries only that example', () => {
+check('left-handed guide mirrors the backswing, identical face turns never block setup', () => {
   const f = fixture()
-  f.elements.pro.onclick()
-  f.elements.calibrate.onclick()
-  f.elements.stepButton.onclick()
-  for (let i=0; i<2; i++) {
+  const el = f.elements
+  el.pro.onclick()
+  el.calibrate.onclick()
+  el.hand.value = 'left'
+  el.hand.onchange()
+  assert.equal(el.demo['data-side'], 'left')
+  assert.equal(el.demo['data-kind'], 'back')
+  el.stepButton.onclick()
+  for (const side of ['left', 'left', 'left', 'right']) {
     settlePro(f)
-    arc(15,60,'z').forEach(s => f.sample(s))
+    assert.equal(el.demo['data-side'], side)
+    assert(!/°|readings/.test(el.calLive.textContent))
+    arc(-15,60,'z').forEach(s => f.sample(s))
   }
-  assert.equal(f.elements.stepProgress.value, 1)
-  assert.match(f.elements.stepStatus.textContent, /right first/)
-  f.elements.stepButton.onclick()
-  settlePro(f)
-  arc(-15,60,'z').forEach(s => f.sample(s))
-  assert.equal(f.elements.stepProgress.value, 2)
-  assert(f.emitted.every(e => e.type === 'motion_attempt' && e.data.scheme === 'pro'))
+  assert.equal(el.stepProgress.value, 4)
+  assert.equal(el.demo['data-kind'], 'putt')
+  assert.equal(el.demo['data-side'], 'left')
+  assert(f.emitted.every(e => e.type === 'motion_attempt' && e.data.scheme === 'pro' && e.data.ok))
+})
+
+check('warm-up works with a paused pose without returning to zero', () => {
+  const learn = Motion.learnPose([0,0,0])
+  for (let i=0; i<15; i++) assert(!learn({t:i*20,x:0,y:0,z:40}).through)
+  let result
+  for (let i=15; i<30; i++) result=learn({t:i*20,x:0,y:0,z:0})
+  assert(result.through)
+  assert(result.peak > 10)
+})
+
+check('skip all warm-ups and finish nine putts with direction assistance', () => {
+  const f = fixture()
+  const el = f.elements
+  el.pro.onclick()
+  el.calibrate.onclick()
+  el.skipStep.onclick()
+  el.stepButton.onclick()
+  for (const v of [8,20,35]) for (let i=0; i<3; i++) putt(f,v)
+  const p = f.run("calibration.profile('devicemotion')")
+  assert(p.assisted && p.straight && p.tuned)
+  assert.equal(el.stepProgress.value, 13)
+  assert.equal(f.shots().length, 0)
+})
+
+check('left-hand profile learns a negative backswing and launches once', () => {
+  const f = proGrip('left')
+  f.touch('down')
+  arc(-20).forEach(s => f.sample(s))
+  f.touch('up')
+  assert.equal(f.shots().length,1)
+  assert.equal(f.shots()[0].data.scheme,'pro')
 })
 
 check('Pro one hold steers, locks the line, adds face and commits once', () => {
@@ -391,7 +429,7 @@ check('Pro one hold steers, locks the line, adds face and commits once', () => {
   f.touch('down',2)
   f.touch('up',2)
   f.elements.arcade.onclick()
-  for(const s of arc()) f.sample({...s, y:15, z:3})
+  for(const s of arc()) f.sample({...s, y:3, z:15})
   f.touch('up')
   assert.equal(f.shots().length, 1)
   const shot = f.shots()[0].data
@@ -461,7 +499,7 @@ check('Pro power medians resist an outlier and inconsistent strengths keep stand
   hits[0].raw = 0.7
   assert.equal(fit().tuned, false)
   hits.slice(0,4).forEach(s => {s.axis = [-1,0,0]})
-  assert.equal(fit(),null)
+  assert.equal(fit().tuned,false)
 })
 
 check('Pro and Arcade keep independent grip hands across mode changes', () => {
@@ -475,4 +513,24 @@ check('Pro and Arcade keep independent grip hands across mode changes', () => {
   assert.equal(f.elements.hand.value, 'right')
   f.elements.pro.onclick()
   assert.equal(f.elements.hand.value, 'left')
+})
+
+check('warm-ups with the same turn and a long-axis stroke keep a usable Pro line', () => {
+  const pose = {axis: [0.98,0.19,0]}
+  const strokes = [0.3,0.4,0.35,0.9,0.8,0.85,1.2,1.3,1.25].map(raw => ({axis:[0,1,0],raw}))
+  const p = Pro.fit([pose, pose, pose, pose, ...strokes], [0,0,0])
+  assert.equal(p.tuned, true)
+  assert.equal(p.straight, false)
+  assert(Math.abs(Motion.dot(p.axis,p.aim)) < 1e-6)
+  assert(arc(35,60,'y').map(Pro.stroke(p)).some(s => s.ok))
+})
+
+check('the guide waits at center during setup then moves on the cue', () => {
+  const f = begin()
+  assert.equal(f.elements.demo['data-phase'], 'settling')
+  settle(f)
+  assert.equal(f.elements.demo['data-phase'], 'swing')
+  arc(12).forEach(s => f.sample(s))
+  assert.equal(f.elements.demo['data-phase'], 'settling')
+  assert(!/°|readings/.test(f.elements.calLive.textContent))
 })

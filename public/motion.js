@@ -50,6 +50,27 @@ const Motion = (() => {
     }
   }
 
+  function learnPose(bias) {
+    const track = tracker(bias)
+    let peak = 0, axis = zero, began, stillSince, returning = 0
+    return sample => {
+      const { angle, rate } = track(sample)
+      const size = mag(angle)
+      if (size > peak) {
+        peak = size
+        axis = unit(angle)
+      }
+      if (size > 1 && began == null) began = sample.t
+      if (mag(rate) < 10) stillSince ??= sample.t
+      else stillSince = null
+      if (dot(rate, axis) < -3) returning++
+      else returning = 0
+      const paused = stillSince != null && sample.t - stillSince >= 200
+      const reversed = returning >= 2 && dot(angle, axis) <= peak * 0.8
+      return { peak, axis, through: peak >= 5 && sample.t - began >= 120 && (paused || reversed) }
+    }
+  }
+
   function learnSwing(bias) {
     const track = tracker(bias)
     let peak = 0, axis = zero, apex, first, returning = 0
@@ -72,7 +93,7 @@ const Motion = (() => {
       if (speeds.length > 5) speeds.shift()
       const through = peak >= 3 && returning >= 2 && t - apex >= 50 && apex - first >= 45 &&
         pos <= Math.min(1.5, peak * 0.15) && median(speeds) > 3
-      return { peak, axis, through, raw: 0.7 * peak / 40 + 0.3 * median(speeds) / 208 }
+      return { peak, axis, through, returning: returning >= 2, raw: 0.7 * peak / 40 + 0.3 * median(speeds) / 208 }
     }
   }
 
@@ -139,7 +160,7 @@ const Motion = (() => {
     }
   }
 
-  return { stroke, learnSwing, fitGrip, baseline, defaults, dot, shaftTip }
+  return { stroke, learnPose, learnSwing, fitGrip, baseline, defaults, dot, shaftTip }
 })()
 
 if (typeof module !== 'undefined') module.exports = Motion

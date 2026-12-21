@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | How do I play? | Hold AIM, turn, release. Hold PUTT and swing through. Tap-to-arm is also available. | Hold one button, steer the line, swing back and through, then release. |
 | What sets direction? | Locked aim with a small correction for face twist | The line chosen at address plus the calibrated face angle delivered at contact |
-| What does setup teach? | One gentle, normal and firm putt teach the main rotation axis and approximate power range. | Distinguish aiming, shaft twist and stroke travel. Learn repeatable power from multiple examples. |
+| What does setup teach? | One gentle, normal and firm putt teach the main rotation axis and approximate power range. | Learn swing travel and use handle rotation to aim before the backswing and control the face during the stroke. Learn repeatable power from multiple examples. |
 | What if setup is difficult? | Play with defaults. Similar strengths keep the standard power curve. | Retry the problem movement, preserve progress, or return to Arcade without losing the previous profile. |
 
 **Why keep both?** Three full strokes answer whether a phone sees a repeatable arc and which strength feels normal. They do not independently identify a left or right face rotation. The extra motions have a purpose in Pro. Repeating a pose until it matches one earlier peak is a poor test of that skill. A small number of successful putts also cannot establish how well a profile generalizes to new grips or devices.
@@ -39,19 +39,21 @@ Select **Pro → Calibrate Pro**. Hold the phone like a short putter, choose the
 
 | Prompts | Player action | What [pro.js](public/pro.js) learns |
 | --- | --- | --- |
-| 1–2 | Turn the whole grip left, then back to center. On the next prompt do the same to the right. | Positive steering direction from the normalized difference of left and right peak axes. |
-| 3–4 | Twist just the handle to point the face left, return, then repeat to the right. | Positive face direction. Steering and face can share a physical axis because they operate in different phases. |
+| 1–2 | Rock back, pause, and return. Repeat at a comfortable length. | Rehearse the backswing. Use these directions only if they agree with the later putts. |
+| 3–4 | Twist the handle left, return to center, then twist right at the next cue. | The signed turn axis controls aim before takeaway and face rotation after it. |
 | 5–7 | Three gentle straight putts | Short-stroke power and examples of the swing plane |
 | 8–10 | Three normal straight putts | Typical power and more examples of the swing plane |
 | 11–13 | Three comfortably firm putts | Upper power range and the final swing axis |
 
-The still pose is measured before each example. There is no extra step to repeat an isolated backswing. Pro gives at least 2.1 seconds to read each prompt. In the most recent 450 ms, at least 85% of samples must be within 8°/s, with at least eight stable readings and a window spanning at least 340 ms. The component medians estimate bias. A stalled source, a gap over 200 ms, or a timeout produces an actionable retry.
+The [phone guide](public/controller.html) mirrors the backswing and follow-through for a left-handed grip. Left and right twists always mean the player's own left and right. The demo holds still while waiting for the phone to settle. On the high tone, follow the gold arrow back, then the green arrow through. With reduced motion enabled, arrows and text show direction. The number next to the title is progress through the routine.
 
-The first four turns need at least 6° of travel. Each right movement must broadly oppose its left counterpart (dot product ≤ −0.4). The calibration detector accepts a return near center. Play requires passing through the starting plane. A signed stroke axis is important because a return movement should not count as another backswing.
+The phone checks stillness before each example. Pro gives at least 2.1 seconds to get ready. In the most recent 450 ms, at least 85% of readings must be within 8°/s, with eight stable samples and a window spanning at least 340 ms. The component medians estimate bias. A sensor pause or timeout allows a retry of that movement.
 
-For the nine putts, reject an example if its absolute alignment with the steering or face axis exceeds 0.85. Find the largest set within a dot product of 0.6 or more of one stroke. At least six examples must agree. Normalize the sum of that group. Remove the stroke component from each direction axis so a straight putt contributes little steering or face twist. This also handles grips where the phone's physical axes differ from the player's grip.
+The first four prompts are optional. Capture the first clear movement of at least 5° after a short pause at the end or a return of at least 20% from peak. A full stroke through the ball is only needed for the nine putts. **Skip to putts** skips the remaining warm-ups while retaining completed examples.
 
-Power uses the median raw result in each group of three. Each anchor must exceed its predecessor by more than 0.04, starting at zero. Overlapping strengths keep the learned directions with the standard power curve. A failed individual step keeps earlier examples. **Redo pair** corrects a bad left reference. An inconsistent final plane keeps the four direction prompts and requests new putts. **Redo setup** lets the player restart from scratch. Closing abandons unsaved examples. A new profile replaces the old one only after a successful fit.
+For the nine putts, find the largest set with a dot product of at least 0.6 relative to one example. Add compatible practice backswings, then normalize the sum. Exclude twists that overlap the swing axis too closely. Use the difference of two broadly opposite twists, or one useful twist when the pair disagrees. If neither is usable, reuse a compatible steering axis or choose a transverse device axis. This enables assisted aim and disables the twist correction. The player can repeat calibration to personalize it. A bad twist cannot block a full putt.
+
+Power uses the median raw result in each group of three. Each anchor must exceed its predecessor by more than 0.04, starting at zero. Overlapping strengths or fewer than six agreeing putts use standard power. Closing abandons unsaved examples. Existing profiles remain usable until the new routine finishes.
 
 Profiles are scoped by scheme, source, hand and screen angle. Arcade keeps the existing `putt.profile.v1` prefix and Pro uses `putt.pro.v1`. Each stores bias, stroke axis, twist axis and power anchors. Pro also stores raw steering direction and its projection perpendicular to the stroke. The active scheme is stored in `putt.scheme`. Storage failure leaves a tab-only profile. Sensor changes require a matching profile before Pro can play. Classic detection is an Arcade diagnostic option.
 
@@ -131,7 +133,7 @@ NODE
 
 1. Define a coordinate convention. Normalize units and timestamps once in a device adapter. Reject null or nonfinite rates. Recreate a reader after any source or orientation change. Keep a short ring buffer for stillness and bias.
 2. Choose what the player controls before and during the gesture. For a bowling prototype, let pre-swing steering select the lane line, the arc determine ball speed and wrist twist set spin. Keep a separate release rule if the ball leaves the hand away from the starting plane.
-3. Capture labeled examples with `Motion.learnSwing(bias)`. Feed one sample at a time, store the first `through` result and create a new reader for the next example. Use `Motion.fitGrip` for three arcade-style strengths or `Pro.validate` and `Pro.fit` for the ordered Pro prompts. Preserve the labels when changing the sequence.
+3. Capture labeled examples with `Motion.learnSwing(bias)`. Feed one sample at a time, store the first `through` result and create a new reader for the next example. Use `Motion.fitGrip` for three arcade-style strengths. For `Pro.fit`, use `Motion.learnPose(bias)` for the first four warm-ups, with null entries for skipped poses, followed by the nine ordered `Motion.learnSwing` captures. Preserve the labels when changing the sequence.
 4. For play, call `Motion.stroke(profile, scale)` or `Pro.stroke(profile, scale)`. The returned function takes one sample. Map `phase`, `power`, `aimDeg` and `face` to previews. For Arcade, supply the separately chosen direction. Use `impactT`, `impactSpeed`, `backswing` and `q` for timing and feedback. The quaternion is relative to stroke start and ordered `[w, x, y, z]`.
 5. Adapt the detector to the game's physical action. An overhead throw may need a release-speed peak. A balance game may use continuous tilt without a contact event. Reuse the sampling, neutral pose and orientation math, then replace the golf-specific crossing and power rules. Extract the internal tracker from Motion before using it independently.
 6. Keep the game authoritative for score and deduplication. Separate capture, preview, action and diagnostic messages. Keep rate limits, timeouts and cancellation in the input adapter. A retry or reconnect must not create a second action.

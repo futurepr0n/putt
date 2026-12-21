@@ -228,13 +228,51 @@
     details label { display: block; padding: 8px 0; }
     #calibration {
       background: #153d23; color: white; border: 1px solid #77a986;
-      width: min(92vw, 390px); border-radius: 20px; padding: 22px;
+      width: min(92vw, 390px); border-radius: 20px; padding: 16px 20px; max-height: 94vh; overflow: auto;
     }
     #calibration::backdrop { background: #04160dd9; }
     #calibration progress { width: 100%; height: 10px; accent-color: var(--accent); }
     #stepStatus { color: var(--accent); min-height: 36px; font-size: 21px; font-weight: 700; margin: 10px 0; }
-    #calLive { font-variant-numeric: tabular-nums; min-height: 20px; }
-    #calibration { max-height: 94vh; overflow: auto; }
+    #stepTitle { font-size: 21px; margin: 8px 0; }
+    #calibration label { display: flex; justify-content: space-between; align-items: center; }
+    #demo { margin-top: 12px; background: #092e1a; border-radius: 14px; overflow: hidden; }
+    #demo svg { display: block; width: 100%; height: clamp(85px, 19vh, 150px); }
+    #demo[data-side="left"] svg { transform: scaleX(-1); }
+    #demo[data-kind="turn"] .putting, #demo:not([data-kind="turn"]) .turning,
+    #demo[data-kind="back"] .through { display: none; }
+    #demo[data-phase="settling"] .pendulum, #demo[data-phase="settling"] .twisting { animation: none; transform: none; }
+    #demo .pendulum {
+      transform-origin: 160px -40px;
+      animation: putt-demo 2.6s ease-in-out infinite;
+    }
+    #demo[data-kind="back"] .pendulum { animation-name: back-demo; }
+    #demo .twisting {
+      transform-box: fill-box; transform-origin: center;
+      animation: turn-demo 2.6s ease-in-out infinite;
+    }
+    @keyframes putt-demo {
+      0%, 12%, 100% { transform: rotate(0); }
+      42% { transform: rotate(calc(-1 * var(--reach, 24deg))); }
+      75% { transform: rotate(var(--reach, 24deg)); }
+    }
+    @keyframes back-demo {
+      0%, 10%, 95%, 100% { transform: rotate(0); }
+      45%, 65% { transform: rotate(-28deg); }
+    }
+    @keyframes turn-demo {
+      0%, 10%, 95%, 100% { transform: perspective(160px) rotateY(0deg); }
+      43%, 65% { transform: perspective(160px) rotateY(56deg); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #demo .pendulum, #demo .twisting { animation: none; }
+      #demo .pendulum { transform: rotate(-24deg); }
+      #demo .twisting { transform: perspective(160px) rotateY(44deg); }
+    }
+    #stepGuide { margin: 10px 0; min-height: 42px; line-height: 1.4; }
+    #calLive { min-height: 20px; font-size: 14px; color: var(--muted); margin: 4px 0 12px; }
+    #calibration #stepButton:disabled { display: none; }
+    #calibration .chip { min-height: 42px; }
+    #calServerStatus { margin-top: 8px; }
     #calibration .settings { flex-wrap: wrap; }
     #skipStep { flex: 2; }
     .diagnostics { display: grid; gap: 5px; font-size: 14px; }
@@ -244,9 +282,7 @@
     #profileInfo { font-size: 13px; line-height: 1.4; }
     #serverStatus { font-variant-numeric: tabular-nums; }
     #serverStatus, #calServerStatus { overflow-wrap: anywhere; }
-    #stepGuide { min-height: 64px; line-height: 1.4; }
     #stepButton { width: 100%; padding: 16px; margin-bottom: 12px; background: var(--accent); color: #182e11; }
-    #stepButton:disabled { opacity: .6; }
     select { font-size: 16px; padding: 5px; }
     #calibrate { flex: 2; }
     .schemes { background: #0c301c; padding: 4px; border-radius: 15px; }
@@ -350,17 +386,45 @@
     <progress id="stepProgress" max="3" value="0"></progress>
     <h2 id="stepTitle"></h2>
     <label>Grip <select id="hand"><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label>
+    <div id="demo" aria-hidden="true" data-side="right" data-kind="back">
+      <svg viewBox="0 0 320 140" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <g id="demoPhone">
+            <rect x="-19" y="-34" width="38" height="68" rx="7" fill="#15231c" stroke="#f1f7ee" stroke-width="3"/>
+            <rect x="-14" y="-27" width="28" height="54" rx="3" fill="#43b05c"/>
+            <circle r="8" fill="#f7ffef"/>
+            <path d="M-5 -30h10M-5 30h10" stroke="white" stroke-linecap="round"/>
+          </g>
+        </defs>
+        <g class="putting">
+          <path d="M160 6V128" stroke="#dbffdf" opacity=".35" stroke-dasharray="4 4"/>
+          <path d="M173 118Q223 114 257 83M244 82L259 81L258 96" stroke="#ffcb57" stroke-width="4" fill="none" stroke-linecap="round"/>
+          <path class="through" d="M145 118Q97 114 63 83M76 82L61 81L62 96" stroke="#94ef9e" stroke-width="4" fill="none" stroke-linecap="round"/>
+          <use href="#demoPhone" x="160" y="65" opacity=".2"/>
+          <g class="pendulum">
+            <path d="M160 64V108" stroke="#bdd4ca" stroke-width="5"/>
+            <path d="M146 109H174" stroke="#e1ecea" stroke-width="8" stroke-linecap="round"/>
+            <use href="#demoPhone" x="160" y="65"/>
+          </g>
+          <circle cx="160" cy="123" r="8" fill="white"/>
+        </g>
+        <g class="turning">
+          <path d="M160 5V135" stroke="white" opacity=".4" stroke-dasharray="3 4"/>
+          <path d="M104 71C98 104 242 99 222 60L210 71M222 60L236 66" fill="none" stroke="#ffcb57" stroke-width="5" stroke-linecap="round"/>
+          <g transform="translate(160 66) scale(1.4)"><g class="twisting"><use href="#demoPhone"/></g></g>
+        </g>
+      </svg>
+    </div>
     <p id="stepGuide"></p>
     <p id="stepStatus" role="status"></p>
     <p id="calLive"></p>
     <button class="button" id="stepButton"></button>
     <div class="settings">
       <button class="chip" id="closeCalibration">Close</button>
-      <button class="chip" id="redoPair" hidden>Redo pair</button>
       <button class="chip" id="skipStep" hidden>Use saved putts</button>
       <button class="chip" id="resetProfile">Reset grip</button>
     </div>
-    <p class="ios-note">High tone to swing. Low tone confirms contact. Keep the same grip.</p>
+    <p class="ios-note">High tone means go. Low tone means it counted.</p>
     <div id="calServerStatus"></div>
   </dialog>
 
@@ -375,11 +439,11 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="swing.js"></script>
   <script src="hold.js"></script>
-  <script src="motion.js?v=3"></script>
+  <script src="motion.js?v=4"></script>
   <script src="sensors.js"></script>
-  <script src="pro.js?v=3"></script>
-  <script src="diagnostics.js?v=3"></script>
-  <script src="calibration.js?v=3"></script>
-  <script src="controller.js?v=3"></script>
+  <script src="pro.js?v=4"></script>
+  <script src="diagnostics.js?v=4"></script>
+  <script src="calibration.js?v=4"></script>
+  <script src="controller.js?v=4"></script>
 </body>
 </html>
