@@ -15,6 +15,7 @@ export class Game {
     this.phase = 'waiting';
     this.activeId = null;
     this.lastPuttTime = 0;
+    this.seenShots = new Set();
     this.lastFrameTime = null;
     this.retireTimers = new Map();
 
@@ -142,6 +143,7 @@ export class Game {
     }
 
     this.activeId = next.id;
+    this.turnId = crypto.getRandomValues(new Uint32Array(3)).join('-');
     this.courseManager.spawnBall(next.id, next.color);
     this.courseManager.setActiveBall(next.id);
     this.phase = 'aiming';
@@ -159,6 +161,7 @@ export class Game {
   emitTurn() {
     const active = this.players.get(this.activeId);
     this.socketManager.emitTurn({
+      turnId: this.turnId,
       playerId: active ? active.id : null,
       name: active ? active.name : null,
       phase: this.phase,
@@ -172,15 +175,16 @@ export class Game {
     this.uiManager.updateScoreboard(this.players.list(), this.activeId, this.currentCourse, gameConfig.coursePars);
   }
 
-  notify(state, message, to) {
-    if (this.socketManager) this.socketManager.emitStatus(state, message, to);
+  notify(state, message, to, attemptId) {
+    if (this.socketManager) this.socketManager.emitStatus(state, message, to, attemptId);
   }
 
   // --- Shots ---
 
   handlePutt(data) {
-    if (this.phase !== 'aiming' || data.playerId !== this.activeId) {
-      this.notify('putt_rejected', this.phase === 'rolling' ? 'Ball still moving - wait' : 'Not your turn', data.playerId);
+    if (data.attemptId && this.seenShots.has(data.attemptId)) return;
+    if (this.phase !== 'aiming' || data.playerId !== this.activeId || (data.turnId && data.turnId !== this.turnId)) {
+      this.notify('putt_rejected', this.phase === 'rolling' ? 'Ball still moving - wait' : 'Not your turn', data.playerId, data.attemptId);
       return;
     }
 
@@ -192,7 +196,11 @@ export class Game {
     const lie = this.courseManager.getBallPosition();
     player.lastLie = { x: lie.x, z: lie.z };
 
-    if (!this.courseManager.puttBall(this.aimAngle + deviation, power)) return;
+    if (!this.courseManager.puttBall(this.shotLine(data) + deviation, power)) {
+      this.notify('putt_rejected', 'Ball unavailable. Try again.', player.id, data.attemptId);
+      return;
+    }
+    if (data.attemptId) this.seenShots.add(data.attemptId);
 
     this.players.recordStroke(player.id);
     playPuttClick(power);
@@ -202,7 +210,7 @@ export class Game {
     this.uiManager.hideAim();
     this.uiManager.showMessage(`${player.name}: ${Math.round(power * 100)}% power`);
     this.refreshScoreboard();
-    this.notify('putt_accepted', `Stroke ${player.strokes} - ${Math.round(power * 100)}% power`, player.id);
+    this.notify('putt_accepted', `Stroke ${player.strokes} - ${Math.round(power * 100)}% power`, player.id, data.attemptId);
   }
 
   updateShot() {
@@ -286,13 +294,18 @@ export class Game {
     this.refreshAimArrow();
   }
 
-  refreshAimArrow() {
-    this.uiManager.updateDirectionArrow({ x: Math.sin(this.aimAngle), y: 0, z: Math.cos(this.aimAngle) });
+  shotLine(data) {
+    const offset = data.scheme === 'pro' && Number.isFinite(data.aimDeg) ? Math.max(-90, Math.min(90, data.aimDeg)) : 0;
+    return this.aimAngle + offset * Math.PI / 180;
+  }
+
+  refreshAimArrow(angle = this.aimAngle) {
+    this.uiManager.updateDirectionArrow({ x: Math.sin(angle), y: 0, z: Math.cos(angle) });
     const player = this.players.get(this.activeId);
     if (player && this.phase === 'aiming') {
       // Aim line runs a little past the cup so you can read the line through it
       const length = this.courseManager.distanceToHole(player.id) + 0.6;
-      this.uiManager.showAimPath(this.aimAngle, length, player.color);
+      this.uiManager.showAimPath(angle, length, player.color);
     }
   }
 
@@ -370,7 +383,8 @@ export class Game {
     });
 
     sm.on('swing_data', (data) => {
-      if (this.isActiveInput(data)) this.uiManager.updateSwingVisuals(data);
+      if (!this.isActiveInput(data) || (data.turnId && data.turnId !== this.turnId)) return;
+      this.uiManager.updateSwingVisuals(data);
     });
 
     sm.on('throw', (data) => this.handlePutt(data));

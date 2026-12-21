@@ -139,9 +139,9 @@ export class SocketManager {
   }
   
   // Send events to server
-  emitStatus(state, message = '', to = null) {
+  emitStatus(state, message = '', to = null, attemptId) {
     if (this.socket) {
-      this.socket.emit('game_status', { state, message, to });
+      this.socket.emit('game_status', { state, message, to, attemptId });
     }
   }
 

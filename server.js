@@ -1,6 +1,7 @@
 // Updates to server.js
 
 const express = require('express');
+const sanitizeAttempt = require('./diagnostics')
 const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http);
@@ -184,9 +185,9 @@ io.on('connection', (socket) => {
     if (role !== 'controller' || !currentRoom) return;
     const roomData = gameRooms.get(currentRoom);
     if (!roomData) return;
-    if (roomData.activePlayerId !== playerId) {
+    if (roomData.roster.get(playerId)?.socketId !== socket.id || roomData.activePlayerId !== playerId) {
       if (eventName === 'throw' || eventName === 'aim_start') {
-        socket.emit('game_status', { state: 'not_your_turn', message: 'Not your turn yet' });
+        socket.emit('game_status', { state: 'not_your_turn', message: 'Not your turn yet', attemptId: data.attemptId });
       }
       return;
     }
@@ -205,17 +206,51 @@ io.on('connection', (socket) => {
   socket.on('aim_start', () => forwardInput('aim_start', {}));
   socket.on('aim_end', () => forwardInput('aim_end', {}));
 
+  function lineData(data) {
+    if (data.scheme !== 'pro') return {}
+    const turnId = cleanId(data.turnId)
+    if (!isNum(data.aimDeg) || Math.abs(data.aimDeg) > 90 || !turnId ||
+        turnId !== gameRooms.get(currentRoom)?.lastTurn?.turnId) return null
+    return { scheme: 'pro', turnId, aimDeg: data.aimDeg }
+  }
+
   socket.on('swing_data', (data) => {
     if (data && isNum(data.deviation) && isNum(data.power)) {
-      forwardInput('swing_data', { deviation: data.deviation, power: data.power });
+      const line = lineData(data)
+      if (line) forwardInput('swing_data', { deviation: data.deviation, power: data.power, ...line });
     }
   });
 
   socket.on('throw', (data) => {
     if (data && isNum(data.power)) {
-      forwardInput('throw', { power: data.power, deviation: isNum(data.deviation) ? data.deviation : 0 });
+      const line = lineData(data)
+      if (!line || (data.scheme === 'pro' && !cleanId(data.attemptId))) {
+        socket.emit('game_status', { state: 'putt_rejected', message: 'Check turn and reconnect both screens.', attemptId: cleanId(data.attemptId) })
+        return
+      }
+      forwardInput('throw', {
+        ...line,
+        power: data.power, deviation: isNum(data.deviation) ? data.deviation : 0,
+        attemptId: cleanId(data.attemptId), turnId: cleanId(data.turnId)
+      });
     }
   });
+
+  let attemptBudget = 8
+  let lastAttempt = Date.now()
+  socket.on('motion_attempt', (data, ack) => {
+    const reply = ok => { if (typeof ack === 'function') ack(ok) }
+    if (role !== 'controller' || gameRooms.get(currentRoom)?.roster.get(playerId)?.socketId !== socket.id) return reply(false)
+    const now = Date.now()
+    attemptBudget = Math.min(8, attemptBudget + (now - lastAttempt) / 1000)
+    lastAttempt = now
+    if (attemptBudget < 1) return reply(false)
+    attemptBudget--
+    const attempt = sanitizeAttempt(data)
+    if (!attempt) return reply(false)
+    console.log('[motion]', JSON.stringify(attempt))
+    reply(true)
+  })
 
   // Per-stroke sensor summary for tuning the swing model from production logs
   let lastSwingLog = 0;
@@ -224,8 +259,14 @@ io.on('connection', (socket) => {
     const now = Date.now();
     if (now - lastSwingLog < 1500) return;
     lastSwingLog = now;
-    const line = JSON.stringify({ room: currentRoom, player: playerId, ...data });
-    if (line.length <= 4096) console.log('[swing]', line);
+    const summary = { attemptId: cleanId(data.attemptId), ok: data.ok !== false, calibrated: data.calibrated === true }
+    for (const k of ['power', 'face', 'backswing', 'tempo', 'impactSpeed', 'samples', 'contacts', 'maxGap', 'hz', 'impactMs', 'apexMs', 'decisionMs']) {
+      if (isNum(data[k])) summary[k] = data[k]
+    }
+    for (const k of ['reason', 'source', 'model', 'scale']) {
+      if (typeof data[k] === 'string') summary[k] = data[k].slice(0, 48)
+    }
+    console.log('[swing]', JSON.stringify(summary))
   });
 
   // --- Game screen -> controllers ---
@@ -244,6 +285,7 @@ io.on('connection', (socket) => {
     if (role !== 'game' || !currentRoom || !data || typeof data.state !== 'string') return;
     const msg = {
       state: data.state.slice(0, 32),
+      attemptId: cleanId(data.attemptId),
       message: typeof data.message === 'string' ? data.message.slice(0, 120) : ''
     };
     const roomData = gameRooms.get(currentRoom);

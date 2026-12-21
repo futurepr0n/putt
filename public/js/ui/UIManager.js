@@ -82,11 +82,12 @@ export class UIManager {
 
   // Live swing: path stretches to where this much power would roll the ball
   updateSwingVisuals(swingData) {
+    const line = this.game.shotLine(swingData);
     if (!(swingData.power > 0)) {
-      this.game.refreshAimArrow();
+      this.game.refreshAimArrow(line);
       return;
     }
-    const angle = this.game.aimAngle + (Number(swingData.deviation) || 0) * Math.PI / 180;
+    const angle = line + (Number(swingData.deviation) || 0) * Math.PI / 180;
     this.effects.showPath(this.game.courseManager.getBallPosition(), angle, predictedDistance(swingData.power), 0x5dff7a);
   }
 
