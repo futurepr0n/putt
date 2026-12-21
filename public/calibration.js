@@ -1,4 +1,4 @@
-function createCalibration(sensors, record) {
+function createCalibration(sensors, record, isPro) {
   let audio
   function cue(hz) {
     if (!audio || audio.state !== 'running') return
@@ -19,16 +19,24 @@ function createCalibration(sensors, record) {
   const meter = document.getElementById('stepProgress')
   const hand = document.getElementById('hand')
   const reset = document.getElementById('resetProfile')
-  const steps = ['Gentle putt', 'Normal putt', 'Firm putt']
+  const arcadeSteps = ['Gentle putt', 'Normal putt', 'Firm putt']
+  const redo = document.getElementById('redoPair')
+  let steps, pro
   const skip = document.getElementById('skipStep')
   const live = document.getElementById('calLive')
-  hand.value = storageGet('putt.hand') || 'right'
-  const key = source => ['putt.profile.v1', source, hand.value, screen.orientation?.angle ?? window.orientation ?? 0].join('.')
+  const handKey = () => isPro() ? 'putt.pro.hand' : 'putt.hand'
+  function selectHand() {
+    hand.value = storageGet(handKey()) || 'right'
+  }
+  selectHand()
+  const key = source => [isPro() ? 'putt.pro.v1' : 'putt.profile.v1', source, hand.value, screen.orientation?.angle ?? window.orientation ?? 0].join('.')
   const memory = new Map()
   function profile(source) {
     try {
       const p = memory.get(key(source)) || JSON.parse(storageGet(key(source)))
-      if (p && ['axis','bias','twist','points'].every(k => Array.isArray(p[k]) && p[k].length === 3 && p[k].every(Number.isFinite)) &&
+      const fields = ['axis','bias','twist','points']
+      if (isPro()) fields.push('aim', 'steering')
+      if (p && fields.every(k => Array.isArray(p[k]) && p[k].length === 3 && p[k].every(Number.isFinite)) &&
         p.points.every((v, i) => v > (p.points[i-1] || 0))) return p
     } catch {}
     return null
@@ -39,8 +47,9 @@ function createCalibration(sensors, record) {
     clearInterval(timer)
     phase = 'ready'
     meter.value = hits.length
-    title.textContent = hits.length ? steps[hits.length] : 'Three practice putts'
+    title.textContent = hits.length ? steps[hits.length] : pro ? 'Pro calibration' : 'Three practice putts'
     guide.textContent = hits.length ? 'Return to your starting position. Your earlier putts are saved.' :
+      pro ? 'Turn left and right, twist left and right, then make three putts at each strength. Follow the 13 prompts.' :
       'One tap starts the sequence. Hold still at the ball, then putt gently, normally and firmly at the prompts.'
     reading.textContent = message || 'No buttons to hold. No shots count.'
     live.textContent = ''
@@ -48,12 +57,14 @@ function createCalibration(sensors, record) {
     action.textContent = message ? 'Try again' : 'Start calibration'
     hand.disabled = hits.length > 0
     reset.disabled = hand.disabled || !profile(sensors.source())
-    skip.hidden = !hits.length
+    skip.hidden = pro || !hits.length
+    redo.hidden = !pro || hits.length === 0
+    redo.textContent = hits.length >= 4 ? 'Redo setup' : 'Redo pair'
   }
 
   function report(ok, reason) {
     record('calibration', reason, samples, source, {
-      step: hits.length + 1, phase, ok, peak: result?.peak, axis: result?.axis
+      scheme: pro ? 'pro' : 'arcade', step: hits.length + 1, phase, ok, peak: result?.peak, axis: result?.axis
     })
   }
 
@@ -64,20 +75,24 @@ function createCalibration(sensors, record) {
 
   function save() {
     clearInterval(timer)
-    const p = Motion.fitGrip(hits, bias, profile(source))
+    const p = pro ? Pro.fit(hits, bias) : Motion.fitGrip(hits, bias, profile(source))
+    if (!p) {
+      hits = hits.slice(0, 4)
+      return ready('Swing directions varied too much. Repeat the putts or redo setup.')
+    }
     memory.set(token, p)
     const json = JSON.stringify(p)
     storageSet(token, json)
     phase = 'done'
-    meter.value = 3
-    title.textContent = 'Grip calibrated'
+    meter.value = steps.length
+    title.textContent = pro ? 'Pro grip calibrated' : 'Grip calibrated'
     guide.textContent = (p.tuned ? 'Custom power curve.' : 'Standard power curve. Your swing direction is saved.') +
       (p.straight ? ' Straight aim assist is on.' : '') + ' Try a putt in Practice.'
     reading.textContent = storageGet(token) === json ? 'Saved on this phone' : 'Saved for this tab only'
-    live.textContent = hits.map(h => Math.round(h.peak) + '°').join('  ·  ')
+    live.textContent = hits.slice(pro ? 4 : 0).map(h => Math.round(h.peak) + '°').join('  ·  ')
     action.disabled = false
     action.textContent = 'Done'
-    skip.hidden = true
+    redo.hidden = skip.hidden = true
   }
 
   function prepare() {
@@ -85,13 +100,13 @@ function createCalibration(sensors, record) {
     start = performance.now()
     samples = []
     result = null
-    title.textContent = steps[hits.length] + ' · ' + (hits.length + 1) + '/3'
-    guide.textContent = 'Hold the phone still at the ball. Wait for the high tone.'
-    reading.textContent = hits.length ? 'Return to the ball' : 'Getting ready'
-    live.textContent = hits.length ? 'Last backswing ' + Math.round(hits[hits.length - 1].peak) + '°' : ''
+    title.textContent = steps[hits.length] + ' · ' + (hits.length + 1) + '/' + steps.length
+    guide.textContent = pro ? Pro.prompts[hits.length][1] : 'Hold the phone still at the ball. Wait for the high tone.'
+    reading.textContent = 'Hold still for the high tone'
+    live.textContent = hits.length ? 'Last movement ' + Math.round(hits[hits.length - 1].peak) + '°' : ''
     action.disabled = reset.disabled = hand.disabled = true
     action.textContent = 'Listening for motion'
-    skip.hidden = true
+    redo.hidden = skip.hidden = true
     clearInterval(timer)
     timer = setInterval(() => {
       const elapsed = performance.now() - start
@@ -103,6 +118,7 @@ function createCalibration(sensors, record) {
       if (elapsed > 800 && !sensors.ready(source)) return fail('Sensor stopped. Check motion access and retry.')
       if (phase === 'settling' && elapsed > 9000) return fail('Rest your hands briefly before swinging.')
       if (phase === 'swing' && elapsed > 8000) {
+        if (pro && hits.length < 4) return fail('Turn about 15° in the requested direction, then return to center.')
         return fail(result?.peak >= 3 ? 'Swing past the starting point in one smooth motion.' : 'Rock the phone back a little farther, then swing through.')
       }
     }, 100)
@@ -115,7 +131,7 @@ function createCalibration(sensors, record) {
     samples.push(sample)
     if (last && sample.t - last.t > 200) return fail('Motion readings paused. Try again.')
     if (phase === 'settling') {
-      if (performance.now() - start < 1200) return
+      if (performance.now() - start < (pro ? 2100 : 1200)) return
       const recent = samples.filter(s => sample.t - s.t <= 450)
       if (recent.length < 8 || sample.t - recent[0].t < 340) return
       const stable = recent.filter(s => Math.hypot(s.x, s.y, s.z) <= 8)
@@ -131,8 +147,8 @@ function createCalibration(sensors, record) {
       phase = 'swing'
       start = performance.now()
       cue(880)
-      guide.textContent = 'Swing back and through the imaginary ball. Let the phone tilt with your hands.'
-      reading.textContent = 'Swing now'
+      if (!pro) guide.textContent = 'Swing back and through the imaginary ball. Let the phone tilt with your hands.'
+      reading.textContent = pro && hits.length < 4 ? 'Turn now' : 'Swing now'
       live.textContent = 'Waiting for backswing'
       return
     }
@@ -140,6 +156,8 @@ function createCalibration(sensors, record) {
     if (result.peak > 100) return fail('Use a smaller putting motion.')
     if (samples.length % 4 === 0) live.textContent = Math.round(result.peak) + '° back · ' + samples.length + ' readings'
     if (!result.through) return
+    const issue = pro && Pro.validate(hits, result)
+    if (issue) return fail(issue)
     report(true, 'Through ball')
     hits.push(result)
     meter.value = hits.length
@@ -161,7 +179,7 @@ function createCalibration(sensors, record) {
     if (!hits.length) {
       source = sensors.source()
       token = key(source)
-      storageSet('putt.hand', hand.value)
+      storageSet(handKey(), hand.value)
     }
     samples = []
     result = null
@@ -182,8 +200,14 @@ function createCalibration(sensors, record) {
     samples = []
     if (dialog.open) dialog.close()
   }
-  skip.onclick = () => { if (phase === 'ready' && hits.length) save() }
-  hand.onchange = () => { storageSet('putt.hand', hand.value); ready() }
+  skip.onclick = () => { if (!pro && phase === 'ready' && hits.length) save() }
+  redo.onclick = () => {
+    if (pro && phase === 'ready') {
+      hits = hits.length === 3 ? hits.slice(0, 2) : []
+      ready()
+    }
+  }
+  hand.onchange = () => { storageSet(handKey(), hand.value); ready() }
   reset.onclick = () => {
     const id = key(sensors.source())
     memory.delete(id)
@@ -193,9 +217,12 @@ function createCalibration(sensors, record) {
   document.getElementById('closeCalibration').onclick = close
   dialog.oncancel = close
   return {
-    profile, key, close, feed,
+    profile, key, close, feed, selectHand,
     active: () => dialog.open,
     open() {
+      pro = isPro()
+      steps = pro ? Pro.prompts.map(p => p[0]) : arcadeSteps
+      meter.max = steps.length
       hits = []
       ready()
       dialog.showModal()

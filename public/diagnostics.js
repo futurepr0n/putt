@@ -31,7 +31,7 @@ function createDiagnostics(socket, makeId) {
     const summary = meta.summary || {}
     const gap = samples.reduce((max, s, i) => i ? Math.max(max, s.t - samples[i - 1].t) : 0, 0)
     const data = {
-      session, seq, mode, reason, source: source || 'none', trace,
+      session, seq, mode, scheme: meta.scheme, aimDeg: summary.aimDeg, reason, source: source || 'none', trace,
       attemptId: summary.attemptId || makeId(), step: meta.step,
       ok: summary.ok ?? meta.ok, samples: samples.length, maxGap: Math.round(gap),
       duration: Math.round((samples[samples.length - 1]?.t || origin) - origin),
@@ -43,6 +43,7 @@ function createDiagnostics(socket, makeId) {
       data.points = meta.saved.points
       data.axis = meta.saved.axis
       data.twist = meta.saved.twist
+      data.aim = meta.saved.aim
     }
     data.endAngle = meta.endAngle
     show('Sending attempt')

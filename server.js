@@ -206,15 +206,30 @@ io.on('connection', (socket) => {
   socket.on('aim_start', () => forwardInput('aim_start', {}));
   socket.on('aim_end', () => forwardInput('aim_end', {}));
 
+  function lineData(data) {
+    if (data.scheme !== 'pro') return {}
+    const turnId = cleanId(data.turnId)
+    if (!isNum(data.aimDeg) || Math.abs(data.aimDeg) > 90 || !turnId ||
+        turnId !== gameRooms.get(currentRoom)?.lastTurn?.turnId) return null
+    return { scheme: 'pro', turnId, aimDeg: data.aimDeg }
+  }
+
   socket.on('swing_data', (data) => {
     if (data && isNum(data.deviation) && isNum(data.power)) {
-      forwardInput('swing_data', { deviation: data.deviation, power: data.power });
+      const line = lineData(data)
+      if (line) forwardInput('swing_data', { deviation: data.deviation, power: data.power, ...line });
     }
   });
 
   socket.on('throw', (data) => {
     if (data && isNum(data.power)) {
+      const line = lineData(data)
+      if (!line || (data.scheme === 'pro' && !cleanId(data.attemptId))) {
+        socket.emit('game_status', { state: 'putt_rejected', message: 'Check turn and reconnect both screens.', attemptId: cleanId(data.attemptId) })
+        return
+      }
       forwardInput('throw', {
+        ...line,
         power: data.power, deviation: isNum(data.deviation) ? data.deviation : 0,
         attemptId: cleanId(data.attemptId), turnId: cleanId(data.turnId)
       });

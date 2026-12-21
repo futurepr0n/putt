@@ -2,6 +2,7 @@ const assert = require('assert').strict
 const fs = require('fs')
 const vm = require('vm')
 const Motion = require('../public/motion')
+const Pro = require('../public/pro')
 const sanitize = require('../diagnostics')
 const noop = () => {}
 let count = 0
@@ -86,7 +87,7 @@ function fixture(pointer = true) {
     clearTimeout: id => timers.delete(id), clearInterval: id => timers.delete(id)
   })
   const run = code => vm.runInContext(code, context)
-  for (const file of ['swing', 'hold', 'motion', 'sensors', 'diagnostics', 'calibration', 'controller']) {
+  for (const file of ['swing', 'hold', 'motion', 'pro', 'sensors', 'diagnostics', 'calibration', 'controller']) {
     run(fs.readFileSync('public/' + file + '.js', 'utf8'))
     if (file === 'swing') context.Swing = window.Swing
   }
@@ -182,7 +183,7 @@ function begin() {
 }
 
 function settle(f) {
-  for (let i = 0; i < 90; i++) f.sample()
+  for (let i = 0; i < 135; i++) f.sample()
   assert.equal(f.elements.stepStatus.textContent, 'Swing now')
 }
 
@@ -321,4 +322,157 @@ check('saved v1 calibration survives upgrade and reports incomplete swing travel
   assert.deepEqual(Array.from(attempt.points),profile.points)
   assert(attempt.endAngle > 15 && attempt.backswing > 15)
   assert(!attempt.bias)
+})
+
+function proGrip() {
+  const f = fixture()
+  f.elements.pro.onclick()
+  f.elements.calibrate.onclick()
+  f.elements.stepButton.onclick()
+  for (const axis of ['z', 'y']) {
+    for (const angle of [15, -15]) {
+      settlePro(f)
+      arc(angle, 60, axis).slice(0,38).forEach(s => f.sample(s))
+    }
+  }
+  for (const power of [8,20,35]) {
+    for (let i=0;i<3;i++) putt(f, power + i - 1)
+  }
+  assert.equal(f.elements.stepProgress.value, 13, f.elements.stepStatus.textContent)
+  f.elements.stepButton.onclick()
+  f.emitted.length = 0
+  return f
+}
+
+function settlePro(f) {
+  for (let i = 0; i < 135; i++) f.sample()
+  assert.equal(f.elements.stepStatus.textContent, 'Turn now')
+}
+
+check('Pro needs its own calibration and leaves Arcade settings intact', () => {
+  const f = fixture()
+  const p = {axis:[1,0,0], twist:[0,1,0], points:[0.4,0.8,1], bias:[0,0,0]}
+  f.run("storageSet(calibration.key('devicemotion'), '" + JSON.stringify(p) + "')")
+  f.elements.tapMode.onclick()
+  f.elements.pro.onclick()
+  assert.equal(f.run('tap'), false)
+  f.touch('down')
+  assert.match(f.elements.statusDisplay.textContent, /Calibrate Pro/)
+  f.elements.closeCalibration.onclick()
+  assert.equal(f.run('attempt'), null)
+  f.elements.arcade.onclick()
+  assert.equal(f.run('tap'), true)
+  assert.equal(f.run("calibration.profile('devicemotion').points[1]"), 0.8)
+})
+
+check('Pro right turn requires opposite direction and retries only that example', () => {
+  const f = fixture()
+  f.elements.pro.onclick()
+  f.elements.calibrate.onclick()
+  f.elements.stepButton.onclick()
+  for (let i=0; i<2; i++) {
+    settlePro(f)
+    arc(15,60,'z').forEach(s => f.sample(s))
+  }
+  assert.equal(f.elements.stepProgress.value, 1)
+  assert.match(f.elements.stepStatus.textContent, /right first/)
+  f.elements.stepButton.onclick()
+  settlePro(f)
+  arc(-15,60,'z').forEach(s => f.sample(s))
+  assert.equal(f.elements.stepProgress.value, 2)
+  assert(f.emitted.every(e => e.type === 'motion_attempt' && e.data.scheme === 'pro'))
+})
+
+check('Pro one hold steers, locks the line, adds face and commits once', () => {
+  const f = proGrip()
+  assert(f.run("calibration.profile('devicemotion').tuned"))
+  f.touch('down')
+  for(let i=0; i<=20; i++) f.sample({ z:60 })
+  f.touch('down',2)
+  f.touch('up',2)
+  f.elements.arcade.onclick()
+  for(const s of arc()) f.sample({...s, y:15, z:3})
+  f.touch('up')
+  assert.equal(f.shots().length, 1)
+  const shot = f.shots()[0].data
+  assert.equal(shot.scheme,'pro')
+  assert(Math.abs(shot.aimDeg - 20) < 0.01)
+  assert(shot.deviation > 5 && shot.deviation <= 12)
+  assert.equal(shot.turnId,'testTurn')
+  assert(!f.emitted.some(e => e.type === 'aim_start' || e.type === 'orientation'))
+  const previews = f.emitted.filter(e => e.type === 'swing_data' && e.data.power > 0)
+  assert(previews.length && previews.every(e => e.data.aimDeg === shot.aimDeg))
+  const report = sanitize(f.emitted.find(e => e.type === 'motion_attempt').data)
+  assert.equal(report.scheme, 'pro')
+  assert.equal(report.aimDeg, 20)
+})
+
+check('Pro aim alone and owner cancellation restore preview without a stroke', () => {
+  const f = proGrip()
+  for(const event of ['up','cancel']) {
+    f.touch('down')
+    for(let i=0;i<15;i++) f.sample({z:-60})
+    f.touch(event)
+    const last = f.emitted.filter(e => e.type === 'swing_data').pop()
+    assert.equal(last.data.power, 0)
+    assert(!last.data.aimDeg)
+  }
+  assert.equal(f.shots().length, 0)
+})
+
+check('Pro practice and calibration never send game inputs', () => {
+  const f = proGrip()
+  f.elements.practiceToggle.fire('click')
+  f.touch('down')
+  arc().forEach(s => f.sample(s))
+  f.touch('up')
+  assert(f.emitted.every(e => e.type === 'motion_attempt'))
+  assert.match(f.elements.lastResult.textContent, /launch straight/)
+})
+
+check('Pro direction stays pinned at varying sample rates', () => {
+  const p = { ...Motion.defaults, axis: [1,0,0], aim:[0,0,1], steering:[0,0,1] }
+  for (const hz of [30,60,120]) {
+    const read = Pro.stroke(p)
+    for (let i=0;i<=hz;i++) read({ t:i*1000/hz, x:0,y:0,z:-12 })
+    const hits = arc(20,hz).map(s => read({...s, t:s.t+1000+1000/hz}))
+    const hit = hits.find(h => h.ok)
+    assert(hit && Math.abs(hit.aimDeg + 12) < 0.001)
+    assert(Math.abs(hit.power - 0.5) < 0.01)
+    assert.equal(hits[hits.length - 1],hit)
+  }
+})
+
+check('Pro learns shared steering and twist with no double counting', () => {
+  const p = { ...Motion.defaults, axis:[1,0,0], steering:[0,1,0], aim:[0,1,0] }
+  const read = Pro.stroke(p)
+  for(let i=0;i<=40;i++) read({t:i*15,x:0,y:50,z:0})
+  const result = arc().map(s => read({...s,t:s.t+620})).find(s => s.ok)
+  assert(result)
+  assert(Math.abs(result.aimDeg - 30) < 1e-6)
+  assert.equal(result.face,0)
+})
+
+check('Pro power medians resist an outlier and inconsistent strengths keep standard power', () => {
+  const directions = [[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]].map(axis => ({axis}))
+  const hits = [0.2,1.6,0.21,0.5,0.49,0.51,0.9,0.85,0.89].map(raw => ({raw,axis:[1,0,0]}))
+  const fit = () => Pro.fit([...directions,...hits], [0,0,0])
+  assert.deepEqual(fit().points, [0.21,0.5,0.89])
+  hits[0].raw = 0.7
+  assert.equal(fit().tuned, false)
+  hits.slice(0,4).forEach(s => {s.axis = [-1,0,0]})
+  assert.equal(fit(),null)
+})
+
+check('Pro and Arcade keep independent grip hands across mode changes', () => {
+  const f = fixture()
+  f.elements.pro.onclick()
+  f.elements.calibrate.onclick()
+  f.elements.hand.value = 'left'
+  f.elements.hand.onchange()
+  f.elements.closeCalibration.onclick()
+  f.elements.arcade.onclick()
+  assert.equal(f.elements.hand.value, 'right')
+  f.elements.pro.onclick()
+  assert.equal(f.elements.hand.value, 'left')
 })

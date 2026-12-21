@@ -249,6 +249,24 @@
     #stepButton:disabled { opacity: .6; }
     select { font-size: 16px; padding: 5px; }
     #calibrate { flex: 2; }
+    .schemes { background: #0c301c; padding: 4px; border-radius: 15px; }
+    .schemes .chip { border: 0; background: transparent; font-size: 16px; }
+    .schemes .chip[aria-pressed="true"] { background: var(--accent); color: #182e11; }
+    #proLine { font-weight: 600; text-align: center; margin: 0 0 12px; }
+    .compass {
+      height: 16px; max-width: 300px; margin: 8px auto;
+      background: repeating-linear-gradient(to right, #c6e8cf80 0 1px, transparent 1px 5%);
+      border-right: 1px solid #c6e8cf80; position: relative;
+    }
+    #needle {
+      position: absolute; left: 50%; top: -3px; bottom: -3px;
+      width: 4px; margin-left: -2px; background: var(--accent); border-radius: 3px;
+    }
+    #controlsSection.pro #puttButton { font-size: 22px; }
+    #controlsSection.pro .putt-wrap { margin-top: 0; }
+    #controlsSection.pro #aimButton, #controlsSection.pro #tapMode,
+    #controlsSection.pro #classicOption, #controlsSection.pro ~ #arcadeGuide { display: none; }
+    #controlsSection:not(.pro) #proLine { display: none; }
     #tapMode[aria-pressed="true"] { background: var(--accent); color: #182e11; }
     #sensorRetry { background: transparent; color: white; border: 0; text-decoration: underline; }
     @media (max-width: 350px) { .settings { gap: 4px; } body { padding: 10px; } }
@@ -272,8 +290,16 @@
   </div>
 
   <div class="button-container locked" id="controlsSection" style="display:none;">
+    <div class="settings schemes" role="group" aria-label="Control scheme">
+      <button id="arcade" class="chip" aria-pressed="true">Arcade</button>
+      <button id="pro" class="chip" aria-pressed="false">Pro</button>
+    </div>
     <div><span id="sensorStatus" role="status"></span><button id="sensorRetry" hidden>Retry</button></div>
     <div id="grip">
+      <div id="proLine">
+        <span id="lineText">Hold, turn to aim, then swing through</span>
+        <div class="compass" aria-hidden="true"><span id="needle"></span></div>
+      </div>
       <button id="aimButton" class="button">HOLD TO AIM</button>
 
       <div class="putt-wrap">
@@ -314,7 +340,7 @@
     </div>
     <details>
       <summary>Motion settings &amp; diagnostics</summary>
-      <label><input type="checkbox" id="classic"> Classic swing detection (ignores calibration)</label>
+      <label id="classicOption"><input type="checkbox" id="classic"> Classic swing detection (ignores calibration)</label>
       <p>Local recording keeps 24 attempts in this tab. Turn it off to clear the local copy.</p>
       <p id="sensorDetail"></p>
     </details>
@@ -330,6 +356,7 @@
     <button class="button" id="stepButton"></button>
     <div class="settings">
       <button class="chip" id="closeCalibration">Close</button>
+      <button class="chip" id="redoPair" hidden>Redo pair</button>
       <button class="chip" id="skipStep" hidden>Use saved putts</button>
       <button class="chip" id="resetProfile">Reset grip</button>
     </div>
@@ -337,7 +364,7 @@
     <div id="calServerStatus"></div>
   </dialog>
 
-  <div class="card control-guide">
+  <div class="card control-guide" id="arcadeGuide">
     <b>Aim:</b> hold AIM and turn the phone to move the line left or right.<br>
     <b>Putt:</b> hold PUTT and swing back and through. Tap Hold to switch to one-shot tap mode.<br>
     <b>Power:</b> a bigger backswing and more speed through the ball give a longer putt. Twisting the phone at impact opens or closes the club face.
@@ -348,10 +375,11 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="swing.js"></script>
   <script src="hold.js"></script>
-  <script src="motion.js?v=2"></script>
+  <script src="motion.js?v=3"></script>
   <script src="sensors.js"></script>
-  <script src="diagnostics.js?v=2"></script>
-  <script src="calibration.js?v=2"></script>
-  <script src="controller.js?v=2"></script>
+  <script src="pro.js?v=3"></script>
+  <script src="diagnostics.js?v=3"></script>
+  <script src="calibration.js?v=3"></script>
+  <script src="controller.js?v=3"></script>
 </body>
 </html>

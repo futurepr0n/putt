@@ -118,7 +118,8 @@ const Motion = (() => {
       returning = speed > 4 ? returning + 1 : 0
       speeds.push({ t, speed })
       while (speeds.length > 3 && speeds[0].t < t - 55) speeds.shift()
-      const face = profile.straight ? 0 : Math.sign(twist) * Math.min(5, Math.max(0, Math.abs(twist) - 2) * 0.8)
+      const deadZone = profile.aim ? 0.5 : 2
+      const face = profile.straight ? 0 : Math.sign(twist) * Math.min(profile.aim ? 12 : 5, Math.max(0, Math.abs(twist) - deadZone) * 0.8)
       const state = { ok: false, q, face, trace, backswing: peak, apexT, startT: first,
         power: power(peak / 40, profile.points, scale),
         reason: peak < 3 ? 'Swing farther back' : 'Swing through the ball' }

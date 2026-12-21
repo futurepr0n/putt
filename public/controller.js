@@ -70,7 +70,7 @@ function emitAimDelta(deltaDeg) {
 // --- 2. Aiming Logic ---
 
 function startAiming() {
-  if (isAiming || !isMyTurn || attempt || calibration.active()) return false
+  if (pro || isAiming || !isMyTurn || attempt || calibration.active()) return false
   if (sensors.heading() === null) {
     statusDisplay.textContent = 'No heading. Check orientation access.'
     return false
@@ -124,7 +124,8 @@ const lastResult = byId('lastResult')
 const records = []
 const sendAttempt = createDiagnostics(socket, makeClientId)
 const sensors = createSensors(onRateSample)
-const calibration = createCalibration(sensors, record)
+let pro = storageGet('putt.scheme') === 'pro'
+const calibration = createCalibration(sensors, record, () => pro)
 const hold = createHold(cancelInput, reason => {
   if (attempt && reason === 'extra contact') attempt.extraContacts = (attempt.extraContacts || 0) + 1
   if (attempt && capture.checked) attempt.events.push([Math.round(performance.now() - attempt.start), reason])
@@ -133,8 +134,44 @@ let attempt = null
 let tap = false
 let turnId
 let lastShot
+let arcadeTap = false
+
+function angleText(degrees) {
+  return Math.abs(degrees) < 0.5 ? 'straight' : Math.round(Math.abs(degrees)) + '° ' + (degrees > 0 ? 'left' : 'right')
+}
+
+function showLine(state) {
+  byId('needle').style.left = (50 - (state?.aimDeg || 0) / 1.8) + '%'
+  byId('lineText').textContent = state ?
+    (state.phase === 'aim' ? 'Aiming · ' : 'Line set · ') + angleText(state.aimDeg) :
+    'Hold, turn to aim, then swing through'
+}
+
+function chooseScheme(usePro) {
+  if (attempt || hold.active() || calibration.active()) return
+  if (!pro) arcadeTap = tap
+  pro = usePro
+  calibration.selectHand()
+  tap = !pro && arcadeTap
+  storageSet('putt.scheme', pro ? 'pro' : 'arcade')
+  if (pro) classic.checked = false
+  controlsSection.classList.toggle('pro', pro)
+  byId('arcade').setAttribute('aria-pressed', String(!pro))
+  byId('pro').setAttribute('aria-pressed', String(pro))
+  byId('calibrate').textContent = pro ? 'Calibrate Pro' : 'Calibrate swing'
+  puttLabel.textContent = pro ? 'HOLD' : 'PUTT'
+  statusDisplay.textContent = pro ? 'Hold and turn, then swing without lifting.' : 'Aim first, then putt.'
+  lastResult.textContent = ''
+  setPowerRing(0)
+  showLine()
+  sensorStatus()
+}
+
+byId('arcade').onclick = () => chooseScheme(false)
+byId('pro').onclick = () => chooseScheme(true)
 
 function record(mode, reason, samples, source, meta = {}) {
+  meta.scheme = pro ? 'pro' : 'arcade'
   sendAttempt(mode, reason, samples, source, meta)
   if (!capture.checked) return
   const origin = samples[0]?.t || 0
@@ -171,6 +208,11 @@ function startPutt() {
     return false
   }
   const saved = calibration.profile(source)
+  if (pro && !saved) {
+    statusDisplay.textContent = 'Calibrate Pro for this grip first, or select Arcade.'
+    calibration.open()
+    return false
+  }
   const recent = sensors.samples(source)
   const bias = Motion.baseline(recent) || saved?.bias || Motion.defaults.bias
   const profile = { ...(saved || Motion.defaults), bias }
@@ -178,14 +220,15 @@ function startPutt() {
   attempt = {
     id: makeClientId(), source, key: calibration.key(source), start: performance.now(),
     saved: !!saved, practice: practiceMode, classic: classic.checked, scale, profile,
-    read: Motion.stroke(profile, scale), samples: [], events: [], maxAccel: 0, lastLive: 0,
+    pro, read: pro ? Pro.stroke(profile, scale) : Motion.stroke(profile, scale), samples: [], events: [], maxAccel: 0, lastLive: 0,
     waiting: tap, lastT: null, gap: 0, turnId
   }
   lockSettings(true)
   setPowerRing(0)
   puttButton.classList.add('active')
-  puttLabel.textContent = tap ? 'CANCEL' : 'SWING'
-  statusDisplay.textContent = tap ? 'Hold still to arm one stroke' : 'Swing back and through the ball'
+  if (pro) showLine()
+  puttLabel.textContent = pro ? 'AIM' : tap ? 'CANCEL' : 'SWING'
+  statusDisplay.textContent = pro ? 'Turn to aim. Keep holding and swing.' : tap ? 'Hold still to arm one stroke' : 'Swing back and through the ball'
   attempt.timer = setTimeout(() => finishStroke(null, 'Timed out'), 8000)
 }
 
@@ -213,19 +256,34 @@ function onRateSample(source, sample) {
     }
   } else {
     a.result = a.read(sample)
+    if (a.pro && a.result.phase !== a.phase) {
+      a.phase = a.result.phase
+      if (a.phase === 'swing') {
+        puttLabel.textContent = 'SWING'
+        statusDisplay.textContent = 'Swing through the ball'
+      }
+      showLine(a.result)
+    }
     if (a.result.ok) return finishStroke(a.result, 'Contact')
   }
   if (sample.t - a.lastLive >= 50) {
     a.lastLive = sample.t
     const power = a.classic ? Swing.predictedPower(Swing.liveBackswing(a.samples), a.scale) : a.result.power
     setPowerRing(power)
-    if (!a.practice && socket.connected) socket.emit('swing_data', { power, deviation: a.result?.face || 0 })
+    if (a.pro) showLine(a.result)
+    if (!a.practice && socket.connected) socket.emit('swing_data', {
+      power, deviation: a.result?.face || 0, ...lineData(a)
+    })
   }
+}
+
+function lineData(a) {
+  return a.pro ? { scheme: 'pro', aimDeg: a.result?.aimDeg || 0, turnId: a.turnId } : {}
 }
 
 function stopPutt() {
   if (!attempt) {
-    puttLabel.textContent = 'PUTT'
+    puttLabel.textContent = pro ? 'HOLD' : 'PUTT'
     lockSettings(false)
     return
   }
@@ -247,7 +305,7 @@ function finishStroke(result, reason) {
   const held = hold.active() === puttButton && !tap
   lockSettings(held)
   puttButton.classList.remove('active')
-  puttLabel.textContent = held ? 'RELEASE' : 'PUTT'
+  puttLabel.textContent = held ? 'RELEASE' : pro ? 'HOLD' : 'PUTT'
   const ok = !!result?.ok
   const samples = a.samples
   const first = samples[0]?.t || 0
@@ -255,7 +313,7 @@ function finishStroke(result, reason) {
   const summary = {
     contacts: a.extraContacts || 0,
     attemptId: a.id, source: a.source, reason, ok, scale: powerScaleKey, calibrated: a.saved && !a.classic,
-    model: a.classic ? 'classic' : 'arc', samples: samples.length, maxGap: Math.round(a.gap),
+    aimDeg: a.result?.aimDeg, model: a.pro ? 'pro' : a.classic ? 'classic' : 'arc', samples: samples.length, maxGap: Math.round(a.gap),
     hz: duration > 0 ? Math.round((samples.length - 1) * 1000 / duration) : 0
   }
   if (ok) {
@@ -267,7 +325,7 @@ function finishStroke(result, reason) {
     })
     if (!a.practice && isMyTurn && socket.connected) {
       lastShot = { id: a.id, time: performance.now() }
-      socket.emit('throw', { power: result.power, deviation: result.face, attemptId: a.id, turnId: a.turnId })
+      socket.emit('throw', { power: result.power, deviation: result.face, attemptId: a.id, turnId: a.turnId, ...lineData(a) })
     }
     if (navigator.vibrate) navigator.vibrate(30)
   } else if (!a.practice && socket.connected && isMyTurn) {
@@ -275,17 +333,19 @@ function finishStroke(result, reason) {
   }
 
   record(a.practice ? 'practice' : 'live', reason, samples, a.source, {
-    summary, phase: tap ? 'tap' : 'hold', peak: a.result?.backswing,
+    summary, phase: a.result?.phase || (tap ? 'tap' : 'hold'), peak: a.result?.backswing,
     endAngle: a.result?.trace?.[a.result.trace.length - 1]?.[1],
     saved: a.saved && !a.classic ? a.profile : null, events: a.events, profile: a.profile, orientationAtImpact: ok ? result.q : undefined
   })
+  if (a.pro && !ok) showLine()
   setPowerRing(ok ? result.power : 0)
   drawTrace(result || a.result || {}, first)
   byId('arcCard').hidden = !result?.path
   if (result?.path) drawArc(result, a.profile.twist)
   const face = ok && Math.abs(result.face) >= 0.5 ? Math.abs(result.face).toFixed(1) + '° ' + (result.face > 0 ? 'left' : 'right') : 'square'
   const message = ok ? Math.round(result.power * 100) + '% · ' + Math.round(result.backswing) + '° back · ' + face : reason + (result?.reason ? ' · ' + result.reason : '')
-  lastResult.textContent = (a.practice ? 'Practice · ' : '') + message
+  lastResult.textContent = (a.practice ? 'Practice · ' : '') + message +
+    (ok && a.pro ? ' · launch ' + angleText(result.aimDeg + result.face) : '')
   statusDisplay.textContent = held ? 'Release to reset' : message
 }
 
@@ -295,11 +355,16 @@ function sensorStatus() {
   const samples = sensors.samples(source)
   const hz = source ? Math.round(1000 * (samples.length - 1) / (samples[samples.length - 1].t - samples[0].t)) : 0
   const saved = source && calibration.profile(source)
-  const mode = classic.checked ? 'Classic' : saved ? 'Calibrated' : 'Default'
+  if (pro && !attempt && !hold.active()) {
+    puttLabel.textContent = saved ? 'HOLD' : 'SET UP'
+    if (!saved) byId('lineText').textContent = 'Calibrate Pro to start'
+    else if (byId('lineText').textContent === 'Calibrate Pro to start') showLine()
+  }
+  const mode = classic.checked ? 'Classic' : saved ? 'Calibrated' : pro ? 'Calibrate Pro first' : 'Default'
   byId('profileInfo').textContent = saved ? 'Saved grip · ' + (saved.tuned === false ? 'standard power' :
     'power anchors ' + saved.points.map(v => v.toFixed(2)).join(' / ')) : ''
-  byId('sensorStatus').textContent = source ? source + ' · ' + hz + ' Hz · ' + mode + (sensors.heading() === null ? ' · No aim' : '') : 'Waiting for motion'
-  byId('sensorRetry').hidden = !!source && sensors.heading() !== null
+  byId('sensorStatus').textContent = source ? source + ' · ' + hz + ' Hz · ' + mode + (!pro && sensors.heading() === null ? ' · No aim' : '') : 'Waiting for motion'
+  byId('sensorRetry').hidden = !!source && (pro || sensors.heading() !== null)
 }
 
 
@@ -386,6 +451,7 @@ function setPowerScale(key) {
 // --- 4. Setup & Permissions ---
 
 window.addEventListener('DOMContentLoaded', () => {
+  if (pro) chooseScheme(true)
   if (nameInput) nameInput.value = playerName;
   // Add Listeners
   if (aimButton) hold.bind(aimButton, startAiming, stopAiming);
@@ -418,6 +484,7 @@ byId('calibrate').onclick = () => {
   }
 }
 tapMode.onclick = () => {
+  if (pro) return
   tap = !tap
   tapMode.textContent = tap ? 'Tap once' : 'Hold'
   tapMode.setAttribute('aria-pressed', String(tap))
@@ -501,7 +568,7 @@ socket.on('roomError', (data) => {
 function cancelInput(reason) {
   finishStroke(null, reason)
   lockSettings(false)
-  puttLabel.textContent = 'PUTT'
+  puttLabel.textContent = pro ? 'HOLD' : 'PUTT'
   if (isAiming) {
     isAiming = false;
     clearInterval(aimInterval);

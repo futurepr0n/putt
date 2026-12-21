@@ -196,7 +196,7 @@ export class Game {
     const lie = this.courseManager.getBallPosition();
     player.lastLie = { x: lie.x, z: lie.z };
 
-    if (!this.courseManager.puttBall(this.aimAngle + deviation, power)) {
+    if (!this.courseManager.puttBall(this.shotLine(data) + deviation, power)) {
       this.notify('putt_rejected', 'Ball unavailable. Try again.', player.id, data.attemptId);
       return;
     }
@@ -294,13 +294,18 @@ export class Game {
     this.refreshAimArrow();
   }
 
-  refreshAimArrow() {
-    this.uiManager.updateDirectionArrow({ x: Math.sin(this.aimAngle), y: 0, z: Math.cos(this.aimAngle) });
+  shotLine(data) {
+    const offset = data.scheme === 'pro' && Number.isFinite(data.aimDeg) ? Math.max(-90, Math.min(90, data.aimDeg)) : 0;
+    return this.aimAngle + offset * Math.PI / 180;
+  }
+
+  refreshAimArrow(angle = this.aimAngle) {
+    this.uiManager.updateDirectionArrow({ x: Math.sin(angle), y: 0, z: Math.cos(angle) });
     const player = this.players.get(this.activeId);
     if (player && this.phase === 'aiming') {
       // Aim line runs a little past the cup so you can read the line through it
       const length = this.courseManager.distanceToHole(player.id) + 0.6;
-      this.uiManager.showAimPath(this.aimAngle, length, player.color);
+      this.uiManager.showAimPath(angle, length, player.color);
     }
   }
 
@@ -378,7 +383,8 @@ export class Game {
     });
 
     sm.on('swing_data', (data) => {
-      if (this.isActiveInput(data)) this.uiManager.updateSwingVisuals(data);
+      if (!this.isActiveInput(data) || (data.turnId && data.turnId !== this.turnId)) return;
+      this.uiManager.updateSwingVisuals(data);
     });
 
     sm.on('throw', (data) => this.handlePutt(data));

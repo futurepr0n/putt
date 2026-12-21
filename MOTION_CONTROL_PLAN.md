@@ -1,6 +1,6 @@
 # Phone putting • motion control improvement plan
 
-Reviewed `d7a8fbe` on 2026-12-21. This is a proposal. The current game and production configuration are unchanged.
+Historical review of `d7a8fbe` on 2026-12-21. See [Arcade and Pro motion controls](MOTION_CONTROLS.md) for the implementation, calibration steps and reuse guide on this branch.
 
 **Fix the dropped hold first.** A second finger can currently end PUTT while the first finger is still down. Preserve HOLD TO AIM and HOLD TO PUTT, add optional guided calibration, then make the return through the starting position feel like contact. The player should hear one click, see the ball leave and finish the swing naturally. Leave ball physics alone until those changes are measured.
 
