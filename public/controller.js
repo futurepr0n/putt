@@ -122,6 +122,7 @@ const download = byId('download')
 const tapMode = byId('tapMode')
 const lastResult = byId('lastResult')
 const records = []
+const sendAttempt = createDiagnostics(socket, makeClientId)
 const sensors = createSensors(onRateSample)
 const calibration = createCalibration(sensors, record)
 const hold = createHold(cancelInput, reason => {
@@ -134,6 +135,7 @@ let turnId
 let lastShot
 
 function record(mode, reason, samples, source, meta = {}) {
+  sendAttempt(mode, reason, samples, source, meta)
   if (!capture.checked) return
   const origin = samples[0]?.t || 0
   records.push({ version: 1, mode, reason, source, ...meta, samples: samples.map(s => ({ ...s, t: s.t - origin })) })
@@ -165,6 +167,7 @@ function startPutt() {
   const source = sensors.source()
   if (!source) {
     statusDisplay.textContent = 'No motion readings. Check sensor access and retry.'
+    record(practiceMode ? 'practice' : 'live', 'No motion readings', [], null, {ok: false})
     return false
   }
   const saved = calibration.profile(source)
@@ -270,9 +273,11 @@ function finishStroke(result, reason) {
   } else if (!a.practice && socket.connected && isMyTurn) {
     socket.emit('swing_data', { power: 0, deviation: 0 })
   }
-  if (!a.practice && socket.connected) socket.emit('swing_log', summary)
+
   record(a.practice ? 'practice' : 'live', reason, samples, a.source, {
-    summary, events: a.events, profile: a.profile, orientationAtImpact: ok ? result.q : undefined
+    summary, phase: tap ? 'tap' : 'hold', peak: a.result?.backswing,
+    endAngle: a.result?.trace?.[a.result.trace.length - 1]?.[1],
+    saved: a.saved && !a.classic ? a.profile : null, events: a.events, profile: a.profile, orientationAtImpact: ok ? result.q : undefined
   })
   setPowerRing(ok ? result.power : 0)
   drawTrace(result || a.result || {}, first)
@@ -289,7 +294,10 @@ function sensorStatus() {
   if (attempt && !sensors.ready(attempt.source)) finishStroke(null, 'Motion stream stopped')
   const samples = sensors.samples(source)
   const hz = source ? Math.round(1000 * (samples.length - 1) / (samples[samples.length - 1].t - samples[0].t)) : 0
-  const mode = classic.checked ? 'Classic' : calibration.profile(source) ? 'Calibrated' : 'Default'
+  const saved = source && calibration.profile(source)
+  const mode = classic.checked ? 'Classic' : saved ? 'Calibrated' : 'Default'
+  byId('profileInfo').textContent = saved ? 'Saved grip · ' + (saved.tuned === false ? 'standard power' :
+    'power anchors ' + saved.points.map(v => v.toFixed(2)).join(' / ')) : ''
   byId('sensorStatus').textContent = source ? source + ' · ' + hz + ' Hz · ' + mode + (sensors.heading() === null ? ' · No aim' : '') : 'Waiting for motion'
   byId('sensorRetry').hidden = !!source && sensors.heading() !== null
 }

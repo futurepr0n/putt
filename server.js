@@ -1,6 +1,7 @@
 // Updates to server.js
 
 const express = require('express');
+const sanitizeAttempt = require('./diagnostics')
 const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http);
@@ -219,6 +220,22 @@ io.on('connection', (socket) => {
       });
     }
   });
+
+  let attemptBudget = 8
+  let lastAttempt = Date.now()
+  socket.on('motion_attempt', (data, ack) => {
+    const reply = ok => { if (typeof ack === 'function') ack(ok) }
+    if (role !== 'controller' || gameRooms.get(currentRoom)?.roster.get(playerId)?.socketId !== socket.id) return reply(false)
+    const now = Date.now()
+    attemptBudget = Math.min(8, attemptBudget + (now - lastAttempt) / 1000)
+    lastAttempt = now
+    if (attemptBudget < 1) return reply(false)
+    attemptBudget--
+    const attempt = sanitizeAttempt(data)
+    if (!attempt) return reply(false)
+    console.log('[motion]', JSON.stringify(attempt))
+    reply(true)
+  })
 
   // Per-stroke sensor summary for tuning the swing model from production logs
   let lastSwingLog = 0;

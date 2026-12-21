@@ -2,6 +2,7 @@ const assert = require('assert').strict
 const fs = require('fs')
 const vm = require('vm')
 const Motion = require('../public/motion')
+const sanitize = require('../diagnostics')
 const noop = () => {}
 let count = 0
 
@@ -43,15 +44,14 @@ check('irregular cadence and interruption', () => {
   assert.throws(() => replay([...a.slice(0, 5), ...a.slice(22)]), /gap/)
 })
 check('custom grip with axis swap, signed direction and power anchors', () => {
-  const y = [0, -1, 0], x = [1, 0, 0]
-  const p = { ...Motion.axes(y, y, x, [-1, 0, 0]), bias: [0, 0, 0] }
+  const swings = [8, 20, 35].map(v => arc(-v, 60, 'y'))
+  const hits = swings.map(a => a.map(Motion.learnSwing([0,0,0])).find(s => s.through))
+  assert(hits.every(Boolean))
+  const p = Motion.fitGrip(hits, [0,0,0])
   assert(!replay(arc(20, 60, 'y'), p))
   assert(!replay(arc(), p))
-  const swings = [8, 20, 35].map(v => arc(-v, 60, 'y'))
-  p.points = Motion.anchors(swings.flatMap(a => Array(3).fill(replay(a, p).raw)))
-  assert.deepEqual(swings.map(a => Math.round(replay(a, p).power * 100)), [24, 54, 90])
-  assert.throws(() => Motion.axes(y, y, y, y))
-  assert.throws(() => Motion.anchors(Array(9).fill(1)))
+  assert(p.tuned && p.straight)
+  swings.forEach((a,i) => assert(Math.abs(replay(a,p).power - [0.24,0.54,0.9][i]) < 0.04))
   assert.equal(replay(arc().map(s => ({...s, y: 40}))).face, 5)
 })
 
@@ -74,7 +74,9 @@ function fixture(pointer = true) {
   const window = { ...element(), location: { search: '?room=example' }, isSecureContext: true }
   if (pointer) window.PointerEvent = function () {}
   const document = { ...element(), getElementById(id) { return elements[id] ||= element() } }
-  const socket = { connected: true, on(type, fn) { callbacks[type] = fn }, emit(type, data) { emitted.push({ type, data, clock }) } }
+  const socket = {
+    timeout() { return this },
+    connected: true, on(type, fn) { callbacks[type] = fn }, emit(type, data, ack) { emitted.push({ type, data, clock }); if (ack) ack(null, !!sanitize(data)) } }
   const context = vm.createContext({
     window, document, screen: {}, navigator: {}, URLSearchParams, performance: { now: () => clock },
     crypto: require('crypto').webcrypto || { getRandomValues: a => require('crypto').randomFillSync(a) },
@@ -84,7 +86,7 @@ function fixture(pointer = true) {
     clearTimeout: id => timers.delete(id), clearInterval: id => timers.delete(id)
   })
   const run = code => vm.runInContext(code, context)
-  for (const file of ['swing', 'hold', 'motion', 'sensors', 'calibration', 'controller']) {
+  for (const file of ['swing', 'hold', 'motion', 'sensors', 'diagnostics', 'calibration', 'controller']) {
     run(fs.readFileSync('public/' + file + '.js', 'utf8'))
     if (file === 'swing') context.Swing = window.Swing
   }
@@ -155,8 +157,10 @@ check('tap arms one stroke and expires after contact', () => {
   for (const s of [...arc(), ...arc()]) f.sample(s)
   assert.equal(f.shots().length, 1)
 })
-check('practice remains local and JSON is opt-in', () => {
+check('practice with recording off stays local and JSON is opt-in', () => {
   const f = fixture()
+  f.elements.serverCapture.checked = false
+  f.elements.serverCapture.onchange()
   f.elements.practiceToggle.fire('click')
   for (const capture of [false, true]) {
     f.elements.capture.checked = capture
@@ -170,26 +174,102 @@ check('practice remains local and JSON is opt-in', () => {
   f.elements.capture.onchange()
   assert.equal(f.run('records.length'), 0)
 })
-check('all calibration steps, source binding and reset', () => {
+function begin() {
   const f = fixture()
+  f.elements.calibrate.onclick()
+  f.elements.stepButton.onclick()
+  return f
+}
+
+function settle(f) {
+  for (let i = 0; i < 90; i++) f.sample()
+  assert.equal(f.elements.stepStatus.textContent, 'Swing now')
+}
+
+function putt(f, angle, rotation = 0) {
+  settle(f)
+  const r = rotation * Math.PI / 180
+  arc(angle).forEach(s => f.sample({x:s.x * Math.cos(r), z:s.x * Math.sin(r)}))
+}
+
+check('one tap for all three putts with varying planes, source binding and reset', () => {
+  const f = begin()
   const el = f.elements
-  el.calibrate.onclick()
-  const moves = [[], arc().slice(0, 37), arc().slice(0, 37), arc(20,60,'y').slice(0,37), arc(-20,60,'y').slice(0,37),
-    ...[8,20,35].flatMap(v => Array(3).fill(arc(v)))]
-  moves.forEach((move, i) => {
-    el.stepButton.onclick()
-    f.tick(2010)
-    for (let j = 0; j < (i ? 210 : 120); j++) f.sample(move[j])
-    f.tick(10)
-    assert.equal(el.stepProgress.value, i + 1, el.stepStatus.textContent)
-  })
-  assert(f.run("calibration.profile('devicemotion')"))
+  putt(f, 8)
+  putt(f, 18, 40)
+  putt(f, 34, 10)
+  assert.equal(el.stepProgress.value, 3)
+  assert(f.run("calibration.profile('devicemotion').tuned"))
   assert(!f.run("calibration.profile('orientation')"))
+  assert.equal(f.emitted.length, 3)
+  assert(f.emitted.every(e => e.type === 'motion_attempt' && e.data.ok && sanitize(e.data)))
+  assert.match(el.calServerStatus.textContent, /received #3/)
   el.stepButton.onclick()
   el.calibrate.onclick()
   el.resetProfile.onclick()
   assert(!f.run("calibration.profile('devicemotion')"))
-  assert.equal(f.emitted.length, 0)
+})
+
+check('overlapping power levels still save a usable profile', () => {
+  const f = begin()
+  for(let i=0;i<3;i++) putt(f, 12)
+  assert.equal(f.run("calibration.profile('devicemotion').tuned"), false)
+  assert.match(f.elements.stepGuide.textContent, /Standard power/)
+})
+
+check('failed swing is recorded with reason and can be retried without losing progress', () => {
+  const f = begin()
+  putt(f, 8)
+  settle(f)
+  for (let i=0;i<490;i++) f.sample()
+  f.tick(1)
+  const data = f.emitted[1].data
+  assert.equal(data.ok, false)
+  assert.equal(data.step, 2)
+  assert.equal(data.phase, 'swing')
+  assert.equal(data.trace.length, 96)
+  assert.match(data.reason, /farther/)
+  assert.equal(f.elements.stepProgress.value, 1)
+  f.elements.stepButton.onclick()
+  putt(f, 20)
+  putt(f, 34)
+  assert.equal(f.elements.stepProgress.value, 3)
+})
+
+check('sensor gap allows early finish with the first putt', () => {
+  const f = begin()
+  putt(f, 9)
+  settle(f)
+  f.sample({}, 300)
+  assert.equal(f.elements.skipStep.hidden, false)
+  f.elements.skipStep.onclick()
+  assert(f.run("calibration.profile('devicemotion')"))
+  assert.equal(f.shots().length,0)
+})
+
+check('interruption and practice each upload diagnostics without sending a shot', () => {
+  const f = begin()
+  settle(f)
+  f.elements.closeCalibration.onclick()
+  assert.equal(f.emitted[0].data.reason, 'Interrupted')
+  f.elements.practiceToggle.fire('click')
+  f.touch('down')
+  arc().forEach(s => f.sample(s))
+  f.touch('up')
+  assert.equal(f.emitted.length, 2)
+  assert.equal(f.emitted[1].data.mode, 'practice')
+  assert.equal(f.shots().length, 0)
+  assert.equal(f.run('records.length'), 0)
+})
+
+check('server rejects oversized or malformed traces and strips extra fields', () => {
+  const f = begin()
+  putt(f, 10)
+  const m = f.emitted[0].data
+  const safe = sanitize({...m,room:'private',player:'private',profile:{},trace:[[0,1,2,3,4,5,6]]})
+  assert(safe && !safe.room && !safe.player && !safe.profile)
+  for(const trace of [Array(97).fill([0,1,2,3]), [[0,1,2,NaN]], [[0,2,3]], [[4,1,2,3],[3,1,2,3]]])
+    assert.equal(sanitize({...m, trace}), null)
 })
 
 check('fixed-pivot estimate preserves length and follows the swing', () => {
@@ -224,5 +304,21 @@ check('recorded acknowledgement matches shot and identifiers stay local to the r
   f.callbacks.game_status({state:'putt_accepted', attemptId})
   assert.equal(f.run('records[0].ack.state'), 'putt_accepted')
   assert(!f.run('JSON.stringify(records)').includes('example'))
-  assert(!f.emitted.find(e => e.type === 'swing_log').data.trace)
+  assert(sanitize(f.emitted.find(e => e.type === 'motion_attempt').data))
+})
+
+check('saved v1 calibration survives upgrade and reports incomplete swing travel', () => {
+  const f = fixture()
+  const profile = {axis:[1,0,0], twist:[0,1,0], points:[0.5,1.2,1.6], bias:[0,0,0]}
+  f.run("storageSet(calibration.key('devicemotion'), '" + JSON.stringify(profile) + "')")
+  f.run('sensorStatus()')
+  assert.match(f.elements.profileInfo.textContent, /0.50 \/ 1.20 \/ 1.60/)
+  f.touch('down')
+  arc().slice(0,20).forEach(s => f.sample(s))
+  f.touch('up')
+  const attempt = sanitize(f.emitted.find(e => e.type === 'motion_attempt').data)
+  assert(attempt.calibrated && !attempt.ok)
+  assert.deepEqual(Array.from(attempt.points),profile.points)
+  assert(attempt.endAngle > 15 && attempt.backswing > 15)
+  assert(!attempt.bias)
 })

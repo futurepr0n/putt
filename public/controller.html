@@ -232,7 +232,18 @@
     }
     #calibration::backdrop { background: #04160dd9; }
     #calibration progress { width: 100%; height: 10px; accent-color: var(--accent); }
-    #stepStatus { color: var(--accent); min-height: 54px; font-weight: 700; }
+    #stepStatus { color: var(--accent); min-height: 36px; font-size: 21px; font-weight: 700; margin: 10px 0; }
+    #calLive { font-variant-numeric: tabular-nums; min-height: 20px; }
+    #calibration { max-height: 94vh; overflow: auto; }
+    #calibration .settings { flex-wrap: wrap; }
+    #skipStep { flex: 2; }
+    .diagnostics { display: grid; gap: 5px; font-size: 14px; }
+    .diagnostics label { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+    .diagnostics input { width: 19px; height: 19px; accent-color: #43b05c; }
+    #serverStatus, #calServerStatus, .diagnostics small { color: #d6ebd7; font-size: 12px; }
+    #profileInfo { font-size: 13px; line-height: 1.4; }
+    #serverStatus { font-variant-numeric: tabular-nums; }
+    #serverStatus, #calServerStatus { overflow-wrap: anywhere; }
     #stepGuide { min-height: 64px; line-height: 1.4; }
     #stepButton { width: 100%; padding: 16px; margin-bottom: 12px; background: var(--accent); color: #182e11; }
     #stepButton:disabled { opacity: .6; }
@@ -257,7 +268,7 @@
     <h3>Your name</h3>
     <input id="nameInput" type="text" maxlength="16" placeholder="Player name" autocomplete="nickname">
     <button id="permissionButton" class="button">JOIN &amp; ENABLE SENSORS</button>
-    <p class="ios-note">Motion sensors are used to aim and swing</p>
+    <p class="ios-note">Motion sensors control aim and swing. You can turn off server recording before your first attempt.</p>
   </div>
 
   <div class="button-container locked" id="controlsSection" style="display:none;">
@@ -284,6 +295,14 @@
       <button class="chip" id="calibrate">Calibrate swing</button>
       <button class="chip" id="tapMode" aria-pressed="false">Hold</button>
     </div>
+    <div class="diagnostics card">
+      <div id="profileInfo"></div>
+      <label><input id="serverCapture" type="checkbox" checked> Send attempts to server</label>
+      <small>Includes grip settings and motion samples from calibration, Practice and live putts, including misses.</small>
+      <span id="serverStatus" role="status"></span>
+      <label><input id="capture" type="checkbox"> Record attempts locally</label>
+      <button class="chip" id="download" disabled>Save JSON</button>
+    </div>
     <div id="lastResult" role="status"></div>
     <div class="card trace-card">
       <div class="label">Last stroke · putter angle over time</div>
@@ -296,25 +315,26 @@
     <details>
       <summary>Motion settings &amp; diagnostics</summary>
       <label><input type="checkbox" id="classic"> Classic swing detection (ignores calibration)</label>
-      <label><input type="checkbox" id="capture"> Record attempts locally, including calibration</label>
-      <p>Keep up to 24 attempts in this tab. Turn recording off to clear. Raw sensor data stays on this device.</p>
-      <button class="chip" id="download" disabled>Save JSON</button>
+      <p>Local recording keeps 24 attempts in this tab. Turn it off to clear the local copy.</p>
       <p id="sensorDetail"></p>
     </details>
   </div>
 
   <dialog id="calibration" aria-labelledby="stepTitle">
-    <progress id="stepProgress" max="14" value="0"></progress>
+    <progress id="stepProgress" max="3" value="0"></progress>
     <h2 id="stepTitle"></h2>
     <label>Grip <select id="hand"><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label>
     <p id="stepGuide"></p>
     <p id="stepStatus" role="status"></p>
+    <p id="calLive"></p>
     <button class="button" id="stepButton"></button>
     <div class="settings">
       <button class="chip" id="closeCalibration">Close</button>
+      <button class="chip" id="skipStep" hidden>Use saved putts</button>
       <button class="chip" id="resetProfile">Reset grip</button>
     </div>
-    <p class="ios-note">Start at the high tone and finish by the low tone. Keep the same grip. No shots are sent.</p>
+    <p class="ios-note">High tone to swing. Low tone confirms contact. Keep the same grip.</p>
+    <div id="calServerStatus"></div>
   </dialog>
 
   <div class="card control-guide">
@@ -328,9 +348,10 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="swing.js"></script>
   <script src="hold.js"></script>
-  <script src="motion.js"></script>
+  <script src="motion.js?v=2"></script>
   <script src="sensors.js"></script>
-  <script src="calibration.js"></script>
-  <script src="controller.js"></script>
+  <script src="diagnostics.js?v=2"></script>
+  <script src="calibration.js?v=2"></script>
+  <script src="controller.js?v=2"></script>
 </body>
 </html>

@@ -50,32 +50,43 @@ const Motion = (() => {
     }
   }
 
-  function pose(samples, bias) {
+  function learnSwing(bias) {
     const track = tracker(bias)
-    let peak = zero
-    for (const s of samples) {
-      const { angle } = track(s)
-      if (mag(angle) > mag(peak)) peak = angle
+    let peak = 0, axis = zero, apex, first, returning = 0
+    const speeds = []
+    return sample => {
+      const { angle, rate } = track(sample)
+      const t = sample.t
+      const size = mag(angle)
+      if (size >= 1 && first === undefined) first = t
+      if (size > peak && (peak < 3 || returning < 2)) {
+        peak = size
+        axis = unit(angle)
+        apex = t
+      }
+      const speed = -dot(rate, axis)
+      const pos = dot(angle, axis)
+      if (speed > 3) returning++
+      else if (pos >= peak * 0.9) returning = 0
+      speeds.push(speed)
+      if (speeds.length > 5) speeds.shift()
+      const through = peak >= 3 && returning >= 2 && t - apex >= 50 && apex - first >= 45 &&
+        pos <= Math.min(1.5, peak * 0.15) && median(speeds) > 3
+      return { peak, axis, through, raw: 0.7 * peak / 40 + 0.3 * median(speeds) / 208 }
     }
-    if (mag(peak) < 7 || mag(peak) > 90) throw Error('Use a clear, compact movement.')
-    return unit(peak)
   }
 
-  function axes(back, repeat, left, right) {
-    if (dot(back, repeat) < 0.8) throw Error('Backswings differ. Repeat in the same direction.')
-    if (dot(left, right) > -0.7) throw Error('Twist in the opposite direction.')
-    const twist = unit(minus(left, right))
-    const axis = unit(back.map((v, i) => v + repeat[i]))
-    if (Math.abs(dot(axis, twist)) > 0.65) throw Error('Twist along the handle, away from the swing plane.')
-    const perpendicular = (a, b) => unit(minus(a, b.map(v => v * dot(a, b))))
-    return { axis: perpendicular(axis, twist), twist: perpendicular(twist, axis) }
-  }
-
-  function anchors(values) {
-    const points = [0, 3, 6].map(i => median(values.slice(i, i + 3)))
-    if (!points.every((v, i) => Number.isFinite(v) && v > (points[i - 1] || 0) + 0.04))
-      throw Error('Use more distinct gentle, normal and firm strokes.')
-    return points
+  function fitGrip(hits, bias, previous) {
+    const matches = h => hits.filter(other => dot(other.axis, h.axis) >= 0.5)
+    const group = hits.map(matches).sort((a, b) => b.length - a.length)[0]
+    const axis = unit(zero.map((_, i) => group.reduce((sum, h) => sum + h.axis[i], 0)))
+    const shaft = previous?.twist || defaults.twist
+    const ref = Math.abs(dot(shaft, axis)) < 0.92 ? shaft : Math.abs(axis[0]) < 0.8 ? [1,0,0] : [0,0,1]
+    const twist = unit(minus(ref, axis.map(v => v * dot(ref, axis))))
+    const values = hits.map(h => h.raw)
+    const tuned = group.length === 3 && values.every((v, i) => v > (values[i-1] || 0) + 0.04)
+    const points = tuned ? values : [0.24, 0.54, 0.9]
+    return { axis, twist, bias, points, tuned, straight: ref !== shaft }
   }
 
   function power(raw, points, scale) {
@@ -107,7 +118,7 @@ const Motion = (() => {
       returning = speed > 4 ? returning + 1 : 0
       speeds.push({ t, speed })
       while (speeds.length > 3 && speeds[0].t < t - 55) speeds.shift()
-      const face = Math.sign(twist) * Math.min(5, Math.max(0, Math.abs(twist) - 2) * 0.8)
+      const face = profile.straight ? 0 : Math.sign(twist) * Math.min(5, Math.max(0, Math.abs(twist) - 2) * 0.8)
       const state = { ok: false, q, face, trace, backswing: peak, apexT, startT: first,
         power: power(peak / 40, profile.points, scale),
         reason: peak < 3 ? 'Swing farther back' : 'Swing through the ball' }
@@ -127,7 +138,7 @@ const Motion = (() => {
     }
   }
 
-  return { stroke, pose, axes, anchors, baseline, defaults, dot, shaftTip }
+  return { stroke, learnSwing, fitGrip, baseline, defaults, dot, shaftTip }
 })()
 
 if (typeof module !== 'undefined') module.exports = Motion
