@@ -184,9 +184,9 @@ io.on('connection', (socket) => {
     if (role !== 'controller' || !currentRoom) return;
     const roomData = gameRooms.get(currentRoom);
     if (!roomData) return;
-    if (roomData.activePlayerId !== playerId) {
+    if (roomData.roster.get(playerId)?.socketId !== socket.id || roomData.activePlayerId !== playerId) {
       if (eventName === 'throw' || eventName === 'aim_start') {
-        socket.emit('game_status', { state: 'not_your_turn', message: 'Not your turn yet' });
+        socket.emit('game_status', { state: 'not_your_turn', message: 'Not your turn yet', attemptId: data.attemptId });
       }
       return;
     }
@@ -213,7 +213,10 @@ io.on('connection', (socket) => {
 
   socket.on('throw', (data) => {
     if (data && isNum(data.power)) {
-      forwardInput('throw', { power: data.power, deviation: isNum(data.deviation) ? data.deviation : 0 });
+      forwardInput('throw', {
+        power: data.power, deviation: isNum(data.deviation) ? data.deviation : 0,
+        attemptId: cleanId(data.attemptId), turnId: cleanId(data.turnId)
+      });
     }
   });
 
@@ -224,8 +227,14 @@ io.on('connection', (socket) => {
     const now = Date.now();
     if (now - lastSwingLog < 1500) return;
     lastSwingLog = now;
-    const line = JSON.stringify({ room: currentRoom, player: playerId, ...data });
-    if (line.length <= 4096) console.log('[swing]', line);
+    const summary = { attemptId: cleanId(data.attemptId), ok: data.ok !== false, calibrated: data.calibrated === true }
+    for (const k of ['power', 'face', 'backswing', 'tempo', 'impactSpeed', 'samples', 'contacts', 'maxGap', 'hz', 'impactMs', 'apexMs', 'decisionMs']) {
+      if (isNum(data[k])) summary[k] = data[k]
+    }
+    for (const k of ['reason', 'source', 'model', 'scale']) {
+      if (typeof data[k] === 'string') summary[k] = data[k].slice(0, 48)
+    }
+    console.log('[swing]', JSON.stringify(summary))
   });
 
   // --- Game screen -> controllers ---
@@ -244,6 +253,7 @@ io.on('connection', (socket) => {
     if (role !== 'game' || !currentRoom || !data || typeof data.state !== 'string') return;
     const msg = {
       state: data.state.slice(0, 32),
+      attemptId: cleanId(data.attemptId),
       message: typeof data.message === 'string' ? data.message.slice(0, 120) : ''
     };
     const roomData = gameRooms.get(currentRoom);
