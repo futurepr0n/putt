@@ -7,7 +7,7 @@ function hole(name, par, lanes, features, step = 3) {
   const outline = [...edge(1), ...cap(last, 1), ...edge(-1).reverse(), ...cap(first, -1)]
   const obstacles = features.map(([type, i, offset = 0, angle = 0]) =>
     ({ type, x: rows[i].x + offset, z: rows[i].z, angle }))
-  return { name, par, tee, cup, outline, obstacles }
+  return { name, par, tee, cup, outline, obstacles, route: rows.map(({x,z}) => [x,z]) }
 }
 
 function opening(name, par, x, aim) {
@@ -69,7 +69,7 @@ export const tours = {
       hole('Raptor Run', 4, [[0,2.2],[0,2.9],[0,3.5],[-1,2.7],[0,2.2]], [['raptor',2],['bank',3,.85],['marker',1,-2.25],['marker',1,2.25],['marker',2,-2.9],['marker',2,2.9]]),
       {
         name: 'Riddle of the Sphinx', par: 4, tee: [-3,-3], cup: [1.4,4.6], teeAngle: 90,
-        overview: [19,32,14],
+        overview: [19,32,14], route: [[-3,-3],[1.85,-2.65],[1.55,-1.2],[1.85,.25],[1.55,3],[1.4,4.6]],
         trees: [[-3.6,1.4],[-2.8,5.7],[5.5,5],[4.7,-5.6]],
         outline: [[-3.95,-4.1],[-3.6,-4.45],[2.95,-4.45],[3.7,-3.7],[3.7,4.85],
           [2.8,5.8],[0,5.8],[-.75,4.85],[-.75,-1.8],[-3.65,-1.8],[-3.95,-2.1]],
