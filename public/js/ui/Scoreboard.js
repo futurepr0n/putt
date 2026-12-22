@@ -63,8 +63,8 @@ export class Scoreboard {
     this.setBanner(null, 'Scan the QR code to join');
   }
 
-  updateCourseInfo(current, total, par) {
-    this.courseInfo.textContent = `Hole ${current} of ${total} · Par ${par}`;
+  updateCourseInfo(current, total, par, tour, name) {
+    this.courseInfo.textContent = `${tour} · ${name} · Hole ${current} of ${total} · Par ${par}`;
   }
 
   setBanner(player, detail) {

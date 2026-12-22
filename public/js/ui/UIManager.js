@@ -16,13 +16,11 @@ export class UIManager {
     this.cameraControls = null;
 
     this.messageElement = null;
-    this.lastDirectionData = null;
   }
 
   init() {
     // Create direction indicator
     this.directionIndicator = new DirectionIndicator(this.sceneManager);
-    this.directionIndicator.create();
 
     this.scoreboard = new Scoreboard();
     this.scoreboard.init();
@@ -68,18 +66,6 @@ export class UIManager {
     }
   }
 
-  updateDirectionArrow(directionData) {
-    // Store direction data for later use
-    this.lastDirectionData = directionData;
-
-    // Get ball position
-    const ballPosition = this.game.courseManager.getBallPosition();
-    if (!ballPosition) return;
-
-    // Update direction arrow
-    this.directionIndicator.update(ballPosition, directionData);
-  }
-
   // Live swing: path stretches to where this much power would roll the ball
   updateSwingVisuals(swingData) {
     const line = this.game.shotLine(swingData);
@@ -88,20 +74,17 @@ export class UIManager {
       return;
     }
     const angle = line + (Number(swingData.deviation) || 0) * Math.PI / 180;
-    this.effects.showPath(this.game.courseManager.getBallPosition(), angle, predictedDistance(swingData.power), 0x5dff7a);
-  }
-
-  setAimColor(color) {
-    this.directionIndicator.setAimColor(color);
+    const player = this.game.players.get(this.game.activeId);
+    if (player) this.showAimPath(angle, predictedDistance(swingData.power), player.color);
   }
 
   hideAim() {
     this.directionIndicator.hide();
-    this.effects.hidePath();
   }
 
   showAimPath(angle, length, color) {
-    this.effects.showPath(this.game.courseManager.getBallPosition(), angle, length, color);
+    const course = this.game.courseManager;
+    this.directionIndicator.update(course.getBallPosition(), angle, length, color, course.scenery.outline);
   }
 
   setTurnBanner(player, detail) {
@@ -112,8 +95,8 @@ export class UIManager {
     this.scoreboard.update(players, activeId, holeIndex, pars);
   }
 
-  updateCourseInfo(current, total, par) {
-    this.scoreboard.updateCourseInfo(current, total, par);
+  updateCourseInfo(current, total, par, tour, name) {
+    this.scoreboard.updateCourseInfo(current, total, par, tour, name);
   }
 
   showHoleResults(players, holeIndex, par) {

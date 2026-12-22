@@ -1,6 +1,5 @@
 export const gameConfig = {
   // Game settings
-  totalCourses: 5,
   resetDelay: 8000, // 8 seconds before ball auto-resets if stuck
 
   // Multiplayer
@@ -17,9 +16,6 @@ export const gameConfig = {
     width: 8,
     length: 16
   },
-
-  // Par for each course (index 0 to 4)
-  coursePars: [3, 3, 4, 3, 5],
 
   // Ball settings
   ballSettings: {

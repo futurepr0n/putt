@@ -4,11 +4,10 @@ import { gameConfig } from '../config/gameConfig.js';
 import { Ball } from './Ball.js';
 import { Hole } from './Hole.js';
 import { Tee } from './Tee.js';
-import { Barrier } from './obstacles/Barrier.js';
-import { SandTrap } from './obstacles/SandTrap.js';
-import { Hill } from './obstacles/Hill.js';
 import { SafetyFloor } from './SafetyFloor.js';
-import { grassTexture, woodTexture } from '../utils/Textures.js';
+import { grassTexture } from '../utils/Textures.js';
+
+import { scenic } from './Scenic.js';
 
 export class CourseManager {
   constructor(sceneManager, physicsManager) {
@@ -20,44 +19,25 @@ export class CourseManager {
     this.ball = null; // Ball of the player whose shot it is
     this.hole = null;
     this.tee = null;
-    this.obstacles = [];
     this.safetyFloors = [];
-    this.boundaries = [];
     this.groundMesh = null;
     this.groundBody = null;
 
     this.materials = {
       green: new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 0.95 }),
-      rough: new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.8 }),
-      sand: new THREE.MeshStandardMaterial({ color: gameConfig.materials.sand })
     };
 
     this.holeInProgress = false;
   }
 
-  createCourse(courseNumber, par) {
-    // Clear existing course
+  createCourse(theme, hole) {
     this.clearCourse();
-
-    // Create base green
     this.createGround();
-
-    // Create the hole (cup)
-    this.createHole(0, this.courseSize.length / 2 - 2);
-
-    // Create tee marker
-    this.createTee(0, -this.courseSize.length / 2 + 3);
-
-    // Create boundaries
-    this.createBoundaries();
-
-    // Create safety floors
+    this.scenery = scenic(this, theme, hole);
+    this.createHole(...hole.cup);
+    this.createTee(...hole.tee);
     this.createSafetyFloors();
-
     this.setupHoleDetection();
-
-    // Add obstacles based on course number
-    this.addObstacles(courseNumber);
   }
 
   createGround() {
@@ -134,112 +114,10 @@ export class CourseManager {
     return true;
   }
 
-  createBoundaries() {
-    const boundaryHeight = 0.3;
-    const boundaryThickness = 0.4;
-
-    // Create boundaries around the course
-    // Left boundary
-    this.createBoundary(
-      -this.courseSize.width / 2 - boundaryThickness / 2,
-      0,
-      0,
-      boundaryThickness,
-      this.courseSize.length + boundaryThickness * 2
-    );
-
-    // Right boundary
-    this.createBoundary(
-      this.courseSize.width / 2 + boundaryThickness / 2,
-      0,
-      0,
-      boundaryThickness,
-      this.courseSize.length + boundaryThickness * 2
-    );
-
-    // Top boundary
-    this.createBoundary(
-      0,
-      0,
-      this.courseSize.length / 2 + boundaryThickness / 2,
-      this.courseSize.width + boundaryThickness * 2,
-      boundaryThickness
-    );
-
-    // Bottom boundary
-    this.createBoundary(
-      0,
-      0,
-      -this.courseSize.length / 2 - boundaryThickness / 2,
-      this.courseSize.width + boundaryThickness * 2,
-      boundaryThickness
-    );
-  }
-
-  createBoundary(x, y, z, width, depth) {
-    const boundaryHeight = 0.3;
-
-    // Visual
-    const boundaryGeom = new THREE.BoxGeometry(width, boundaryHeight, depth);
-    const boundaryMesh = new THREE.Mesh(boundaryGeom, this.materials.rough);
-    boundaryMesh.position.set(x, y + boundaryHeight / 2, z);
-    boundaryMesh.castShadow = true;
-    boundaryMesh.receiveShadow = true;
-    this.sceneManager.add(boundaryMesh);
-
-    // Physics
-    const boundaryBody = new CANNON.Body({ mass: 0 });
-    boundaryBody.addShape(new CANNON.Box(new CANNON.Vec3(width / 2, boundaryHeight / 2, depth / 2)));
-    boundaryBody.position.set(x, y + boundaryHeight / 2, z);
-    this.physicsManager.addBody(boundaryBody);
-
-    this.boundaries.push({
-      mesh: boundaryMesh,
-      body: boundaryBody
-    });
-  }
-
   createSafetyFloors() {
     const safetyFloor = new SafetyFloor(this.sceneManager, this.physicsManager);
     safetyFloor.create(this.courseSize);
     this.safetyFloors.push(safetyFloor);
-  }
-
-  addObstacles(courseNumber) {
-    const numObstacles = Math.min(courseNumber + 1, 3);
-
-    for (let i = 0; i < numObstacles; i++) {
-      // Determine obstacle type based on index and course
-      const obstacleType = (i + courseNumber) % 3;
-
-      // Position obstacles on sides, away from the center path
-      const x = (Math.random() > 0.5 ? 1 : -1) * (1.5 + Math.random() * 2);
-      const z = -this.courseSize.length / 4 + (Math.random() * this.courseSize.length / 2);
-
-      // Create obstacle based on type
-      let obstacle;
-
-      switch (obstacleType) {
-        case 0: // Sand trap
-          obstacle = new SandTrap(this.sceneManager, this.physicsManager);
-          obstacle.create(x, z, 0.6 + Math.random() * 0.4);
-          break;
-
-        case 1: // Hill
-          obstacle = new Hill(this.sceneManager, this.physicsManager);
-          obstacle.create(x, z, 0.3 + Math.random() * 0.2);
-          break;
-
-        case 2: // Barrier
-          obstacle = new Barrier(this.sceneManager, this.physicsManager);
-          obstacle.create(x, z, 0.8 + Math.random() * 0.6);
-          break;
-      }
-
-      if (obstacle) {
-        this.obstacles.push(obstacle);
-      }
-    }
   }
 
   setupHoleDetection() {
@@ -345,6 +223,7 @@ export class CourseManager {
   }
 
   update(time) {
+    this.scenery?.update(time);
     if (this.hole) this.hole.update(time);
     for (const ball of this.balls.values()) ball.syncContactShadow();
   }
@@ -370,6 +249,8 @@ export class CourseManager {
   }
 
   clearCourse() {
+    this.scenery?.remove();
+    this.scenery = null;
     // Remove all objects from the scene and physics world
     if (this.holeStepListener) {
       this.physicsManager.world.removeEventListener('postStep', this.holeStepListener);
@@ -395,24 +276,11 @@ export class CourseManager {
       this.tee = null;
     }
 
-    // Remove obstacles
-    for (const obstacle of this.obstacles) {
-      obstacle.remove();
-    }
-    this.obstacles = [];
-
     // Remove safety floors
     for (const floor of this.safetyFloors) {
       floor.remove();
     }
     this.safetyFloors = [];
-
-    // Remove boundaries
-    for (const boundary of this.boundaries) {
-      this.sceneManager.remove(boundary.mesh);
-      this.physicsManager.removeBody(boundary.body);
-    }
-    this.boundaries = [];
 
     // Remove ground
     if (this.groundMesh) {
