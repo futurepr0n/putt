@@ -8,44 +8,40 @@ const Pro = (function (motion) {
   const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v))
 
   const prompts = [
-    ['Aim left', 'Turn your grip left as if aiming. Return to center without swinging.'],
-    ['Aim right', 'Turn your grip right, then return to center.'],
-    ['Face left', 'Twist the handle so the club face points left. Untwist to center.'],
-    ['Face right', 'Twist the handle so the club face points right. Untwist to center.'],
+    ['Practice backswing', 'Rock back from the ball. Pause briefly, then return.'],
+    ['Another backswing', 'Repeat your natural backswing. A shorter one is fine.'],
+    ['Turn the face left', 'Keep the handle in place. Turn the screen toward your left, then back.'],
+    ['Turn the face right', 'Keep the handle in place. Turn the screen toward your right, then back.'],
     ...Array.from({ length: 9 }, (_, i) => [
       ['Gentle', 'Normal', 'Firm'][Math.floor(i / 3)] + ' putt ' + (i % 3 + 1),
       'Putt straight back and through. Keep the same grip.'
     ])
   ]
 
-  function validate(hits, hit) {
-    const i = hits.length
-    if (i < 4) {
-      if (hit.peak < 6) return 'Turn a little farther, then come back to center.'
-      if (i % 2 && dot(hits[i - 1].axis, hit.axis) > -0.4)
-        return 'Turn right first. Use Redo pair if the left example was off.'
-      return
-    }
-    if (Math.abs(dot(pair(hits[0], hits[1]), hit.axis)) > 0.85)
-      return 'Rock the phone back like a putter. Keep the aiming turn separate.'
-    if (Math.abs(dot(pair(hits[2], hits[3]), hit.axis)) > 0.85)
-      return 'Rock the phone back without twisting the handle.'
-  }
-
-  function fit(hits, bias) {
+  function fit(hits, bias, previous) {
     const swings = hits.slice(4)
     const groups = swings.map(h => swings.filter(other => dot(h.axis, other.axis) >= 0.6))
     const group = groups.sort((a, b) => b.length - a.length)[0]
-    if (group.length < 6) return null
-    const axis = unit([0, 1, 2].map(i => group.reduce((sum, h) => sum + h.axis[i], 0)))
-    const steering = pair(hits[0], hits[1])
-    const shaft = pair(hits[2], hits[3])
-    if (Math.max(Math.abs(dot(axis, steering)), Math.abs(dot(axis, shaft))) > 0.9) return null
+    const rehearsals = hits.slice(0, 2).filter(h => h && dot(h.axis, group[0].axis) >= 0.6)
+    const examples = [...group, ...rehearsals]
+    const axis = unit([0, 1, 2].map(i => examples.reduce((sum, h) => sum + h.axis[i], 0)))
+    const usable = v => v && Math.abs(dot(axis, v)) < 0.85
+    const left = hits[2]?.axis
+    const right = hits[3]?.axis
+    let steering
+    if (usable(left) && usable(right) && dot(left, right) < -0.2) steering = pair(hits[2], hits[3])
+    if (!usable(steering)) {
+      if (usable(left)) steering = left
+      else if (usable(right)) steering = right.map(v => -v)
+    }
+    const assisted = !steering
+    if (!steering) steering = [previous?.steering, [0,0,1], [1,0,0], [0,1,0]].find(usable)
     const aim = reject(steering, axis)
-    const twist = reject(shaft, axis)
+    const twist = aim
     const points = [0, 3, 6].map(i => median(swings.slice(i, i + 3).map(h => h.raw)))
-    const tuned = points.every((v, i) => v > (points[i - 1] || 0) + 0.04)
-    return { axis, aim, twist, bias, steering, tuned, points: tuned ? points : [0.24, 0.54, 0.9] }
+    const tuned = group.length >= 6 && points.every((v, i) => v > (points[i - 1] || 0) + 0.04)
+    return { axis, aim, twist, bias, steering, assisted, straight: assisted, tuned,
+      points: tuned ? points : [0.24, 0.54, 0.9] }
   }
 
   function stroke(profile, scale = 1) {
@@ -89,7 +85,7 @@ const Pro = (function (motion) {
     }
   }
 
-  return { prompts, validate, fit, stroke }
+  return { prompts, fit, stroke }
 })(typeof module !== 'undefined' && module.exports ? require('./motion') : Motion)
 
 if (typeof module !== 'undefined') module.exports = Pro

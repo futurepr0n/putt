@@ -1,3 +1,4 @@
+import { frameShot } from './ShotView.js'
 const THREE = window.THREE;
 import { roughTexture, skyTexture } from '../utils/Textures.js';
 
@@ -37,8 +38,7 @@ export class SceneManager {
       paused: false, // User grabbed the camera; resumes on the next turn
       target: new THREE.Vector3(0, 0, 0),
       angle: 0,
-      distance: 4.5,
-      height: 3.2
+      lookAt: new THREE.Vector3()
     };
   }
   
@@ -140,14 +140,14 @@ export class SceneManager {
   // Frame a point from behind the given aim angle. resume=false keeps a user's manual camera.
   focusOn(position, angle, resume = true) {
     if (!position) return;
-    this.director.target.set(position.x, 0, position.z);
+    this.director.target.set(position.x, position.y || 0, position.z);
     this.director.angle = angle;
     if (resume) this.director.paused = false;
   }
 
   // Track a moving ball without changing the viewing angle
   followTarget(position) {
-    if (position) this.director.target.set(position.x, 0, position.z);
+    if (position) this.director.target.set(position.x, position.y || 0, position.z);
   }
 
   setDirectorEnabled(enabled) {
@@ -157,15 +157,8 @@ export class SceneManager {
 
   updateDirector(dt) {
     const d = this.director;
-    if (!d.enabled || d.paused || !this.controls || dt <= 0) return;
-    const k = 1 - Math.exp(-dt * 3);
-    const desired = new THREE.Vector3(
-      d.target.x - Math.sin(d.angle) * d.distance,
-      d.height,
-      d.target.z - Math.cos(d.angle) * d.distance
-    );
-    this.camera.position.lerp(desired, k);
-    this.controls.target.lerp(d.target, k);
+    if (!d.enabled || d.paused || dt <= 0) return;
+    frameShot(this.camera, this.controls?.target || d.lookAt, d.target, d.angle, dt);
   }
   
   add(object) {
@@ -190,11 +183,12 @@ export class SceneManager {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
   
-  render(dt = 0) {
+  render(dt = 0, scenery, ball) {
     this.updateDirector(dt);
     if (this.controls) {
       this.controls.update();
     }
+    scenery?.reveal(this.camera, ball);
     this.renderer.render(this.scene, this.camera);
   }
 }

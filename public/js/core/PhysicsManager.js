@@ -9,6 +9,11 @@ export class PhysicsManager {
     
     // Set up physics immediately
     this.setupPhysics();
+    this.ballMaterial = new CANNON.Material('ballMaterial');
+    this.bumperMaterial = new CANNON.Material('pyramidBumper');
+    this.createContactMaterial(this.ballMaterial, this.bumperMaterial, {
+      restitution: 0.9, friction: 0.02, contactEquationStiffness: 1e7, contactEquationRelaxation: 3
+    });
   }
   
   init() {

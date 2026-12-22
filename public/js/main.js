@@ -5,7 +5,7 @@ const io = window.io;
 import { Game } from './core/Game.js';
 
 // Entry point for the application
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   // Get room ID from URL
   const urlParams = new URLSearchParams(window.location.search);
   const roomId = urlParams.get('room');
@@ -17,7 +17,17 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   
   // Create game instance
-  const game = new Game(roomId);
+  let theme;
+  try {
+    const response = await fetch('/rooms/' + encodeURIComponent(roomId));
+    if (!response.ok) throw new Error('Room unavailable');
+    ({ theme } = await response.json());
+  } catch {
+    alert('Could not load this room. Check the code and try again.');
+    location.href = '/';
+    return;
+  }
+  const game = new Game(roomId, theme);
   
   // Initialize the game after a slight delay to ensure DOM is ready
   setTimeout(() => {

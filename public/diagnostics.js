@@ -8,7 +8,7 @@ function createDiagnostics(socket, makeId) {
   function show(message) {
     const text = toggle.checked ? message + ' · ' + session : 'Server recording off'
     status.textContent = text
-    modal.textContent = text
+    modal.textContent = toggle.checked ? message.split(' #')[0] : 'Server recording off'
   }
   toggle.onchange = () => {
     latest++

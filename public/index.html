@@ -79,61 +79,107 @@
       background-color: rgba(0, 0, 0, 0.3);
       transform: translateX(5px);
     }
-    .logo {
-      margin-bottom: 20px;
-      font-size: 40px;
-    }
-    .tag-line {
-      font-style: italic;
-      margin-bottom: 30px;
-      opacity: 0.8;
-    }
-    .features {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      margin: 30px 0;
-    }
-    .feature {
-      background-color: rgba(0, 0, 0, 0.2);
-      border-radius: 10px;
-      padding: 15px;
-      margin: 10px;
-      width: 200px;
-      text-align: center;
-    }
-    .feature-icon {
-      font-size: 30px;
-      margin-bottom: 10px;
+    body {background:#103944;color:#ffefca;font-family:system-ui}
+    h1 {font:italic bold clamp(36px,6vw,64px) Georgia;margin:12px 0;color:inherit}
+    .button {background:#ffdf8a;color:#103944;border-radius:32px;font-weight:bold}
+    .button:hover {background:#fff2cd}
+    .choices {display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+    fieldset {border:0;padding:0;margin:15px 0}
+    legend {margin:auto;padding:16px;letter-spacing:.16em;text-transform:uppercase;font-size:13px;color:#83e3cb}
+    label {background:#164955;border:2px solid transparent;border-radius:18px;cursor:pointer;padding:16px 8px;position:relative}
+    label:has(:checked) {border-color:#ffdf8a;background:#215963}
+    label:has(:focus-visible) {outline:3px solid white}
+    label input {position:absolute;left:12px;top:12px;width:18px;height:18px;accent-color:#ffdf8a}
+    label b {display:block;font:italic bold 24px Georgia;margin:6px}
+    label small {color:#bff3e9}
+    svg {width:100%;height:112px}
+    form {width:100%}
+    form a {display:block;color:#bff3e9;margin:10px}
+    @media(max-width:760px){
+      .choices {grid-template-columns:1fr}
+      label {display:grid;grid-template-columns:34% 1fr;align-items:center;padding:8px}
+      svg {grid-row:span 2;height:70px}
+      label b {align-self:end;font-size:22px}
+      label small {align-self:start}
     }
   </style>
 </head>
 <body>
   <div class="container">
-    <div class="logo">⛳</div>
     <h1>Pocket Mini Golf</h1>
-    <p class="tag-line">Use your phone as a golf club and putt across challenging courses!</p>
-    
-    <div class="features">
-      <div class="feature">
-        <div class="feature-icon">📱</div>
-        <h3>Phone as Club</h3>
-        <p>Use your phone's motion controls to putt the ball</p>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">🏆</div>
-        <h3>Multiple Courses</h3>
-        <p>Challenge yourself with increasingly difficult holes</p>
-      </div>
-      <div class="feature">
-        <div class="feature-icon">👥</div>
-        <h3>Multiplayer Ready</h3>
-        <p>Share your room code to play with friends</p>
-      </div>
-    </div>
-    
-    <a href="/create-room" class="button">Start New Game</a>
-    
+    <p>Choose a course, create a room and use your phone as a putter.</p>
+    <form action="/create-room">
+      <fieldset>
+        <legend>Choose your nine</legend>
+        <div class="choices">
+          <label>
+            <input type="radio" name="theme" value="mill" checked>
+            <svg viewBox="0 0 160 110" aria-hidden="true">
+              <ellipse cx="80" cy="93" rx="66" ry="12" fill="#73b464"/>
+              <path d="M52 94L62 39H98L108 94" fill="#ffefca"/>
+              <path d="M49 39L80 10L111 39" fill="#ea643e"/>
+              <path d="M72 95V82A8 8 0 0 1 88 82V95" fill="#103944"/>
+              <g transform="rotate(36 80 48)" fill="#da472a" stroke="#ffd79b" stroke-width="2">
+                <path d="M74 2H86V94H74Z"/><path d="M34 42H126V54H34Z"/>
+              </g>
+              <circle cx="80" cy="48" r="8" fill="#ffbf48"/>
+            </svg>
+            <b>Windmill Run</b><small></small>
+          </label>
+          <label>
+            <input type="radio" name="theme" value="garden">
+            <svg viewBox="0 0 160 110" aria-hidden="true">
+              <ellipse cx="80" cy="93" rx="66" ry="12" fill="#80ad69"/>
+              <circle cx="111" cy="38" r="30" fill="#fa9886"/>
+              <path d="M49 97V31M111 97V31M35 52H125" stroke="#ed5937" stroke-width="11"/>
+              <path d="M21 21Q80 32 139 21L133 34Q80 42 27 34Z" fill="#ffce60"/>
+              <path d="M80 30V55" stroke="#ffce60" stroke-width="12"/>
+            </svg>
+            <b>Maple Bend</b><small></small>
+          </label>
+          <label>
+            <input type="radio" name="theme" value="harbor">
+            <svg viewBox="0 0 160 110" aria-hidden="true">
+              <ellipse cx="80" cy="93" rx="66" ry="12" fill="#58bcca"/>
+              <path d="M57 96L68 39H92L103 96Z" fill="#fff0ce"/>
+              <path d="M66 50H94L97 65H63ZM60 81H100L103 96H57Z" fill="#e85938"/>
+              <path d="M69 37V18H91V37" fill="#ffce60"/>
+              <path d="M60 19L80 4L100 19" fill="#ef5535"/>
+              <path d="M57 38H103" stroke="#fff0ce" stroke-width="6"/>
+            </svg>
+            <b>Beacon Bay</b><small></small>
+          </label>
+          <label>
+            <input type="radio" name="theme" value="twilight">
+            <svg viewBox="0 0 160 110" aria-hidden="true">
+              <circle cx="80" cy="52" r="46" fill="#654582"/>
+              <circle cx="97" cy="26" r="15" fill="#ffde90"/>
+              <ellipse cx="80" cy="95" rx="62" ry="10" fill="#239986"/>
+              <path d="M40 96V42H60V59H71V40H89V59H100V42H120V96" fill="#e694bb"/>
+              <path d="M34 43L50 15L66 43M94 43L110 15L126 43" fill="#ff734f"/>
+              <path d="M65 41L80 7L95 41" fill="#de5191"/>
+              <path d="M69 96V81A11 11 0 0 1 91 81V96" fill="#392852"/>
+            </svg>
+            <b>Twilight Park</b><small></small>
+          </label>
+        </div>
+      </fieldset>
+      <button class="button">Create room</button>
+      <a id="practice" href="/scenic.html?hole=1">Practice this course</a>
+    </form>
+    <script type="module">
+      import { tours } from './js/course/Tours.js'
+      const choices = [...document.querySelectorAll('[name=theme]')]
+      function updatePractice(){
+        document.querySelector('#practice').href = '/scenic.html?hole=' + (choices.findIndex(c=>c.checked)+1)
+      }
+      choices.forEach(choice=>{
+        const {holes} = tours[choice.value]
+        choice.parentElement.querySelector('small').textContent = '9 holes · Par ' + holes.reduce((sum,h)=>sum+h.par,0)
+        choice.onchange = updatePractice
+      })
+      updatePractice()
+    </script>
     <div class="join-form">
       <h2>Join Existing Game</h2>
       <input type="text" id="roomIdInput" placeholder="Enter Room ID">

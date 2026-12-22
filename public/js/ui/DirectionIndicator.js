@@ -1,156 +1,147 @@
-const THREE = window.THREE;
+const T = window.THREE
+
+const pointerLength = 1.6
+
+function createPointer() {
+  const vertices = [], colors = []
+  const ink = 0x112537, bronze = 0xad4b18, gold = 0xffad22, cream = 0xffec98
+  const midpoint = (a,b) => a.map((v,i) => (v+b[i])/2)
+  function triangle(tint,a,b,c,depth) {
+    if (depth) {
+      const ab = midpoint(a,b), bc = midpoint(b,c), ca = midpoint(c,a)
+      triangle(tint,a,ab,ca,depth-1)
+      triangle(tint,ab,b,bc,depth-1)
+      triangle(tint,ca,bc,c,depth-1)
+      triangle(tint,ab,bc,ca,depth-1)
+      return
+    }
+    for (const [x,y,z] of [a,b,c]) {
+      const t = (z+.57)/1.16
+      const lift = .26 * Math.sin(Math.PI * t * .8)
+      vertices.push(x,y+lift,(t-.5)*pointerLength)
+      colors.push(tint.r,tint.g,tint.b)
+    }
+  }
+  function face(color, ...points) {
+    const tint = new T.Color(color).convertSRGBToLinear()
+    for (let i = 2; i < points.length; i++) {
+      triangle(tint,points[0],points[i-1],points[i],3)
+    }
+  }
+  function rim(points) {
+    const layers = [[1.11, .025], [1.11, .074], [1.035, .092], [1, .121]]
+    const bands = [ink, ink, bronze]
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i], b = points[(i+1)%points.length]
+      const at = ([x,z], [scale,y]) => [x*scale, y, z*scale]
+      bands.forEach((color,j) => face(color, at(a,layers[j]), at(b,layers[j]),
+        at(b,layers[j+1]), at(a,layers[j+1])))
+    }
+  }
+  rim([[0,.53],[.306,.062],[.105,.123],[.105,-.246],[0,-.315],[-.105,-.246],[-.105,.123],[-.306,.062]])
+  const crest = [0,.168,.205], spine = [0,.17,-.215]
+  for (const side of [-1,1]) {
+    const wing = [side*.306,.121,.062]
+    const shoulder = [side*.105,.121,.123]
+    const heel = [side*.105,.121,-.246]
+    const top = side > 0 ? cream : gold
+    face(top, [0,.121,.53], wing, crest)
+    face(side > 0 ? gold : bronze, wing, shoulder, crest)
+    face(top, crest, shoulder, heel, spine)
+    face(side > 0 ? gold : bronze, spine, heel, [0,.121,-.315])
+    for (const z of [-.37,-.495]) {
+      const a = [0,.1,z], b = [side*.13,.08,z+.068]
+      const c = [side*.13,.08,z-.003], d = [0,.1,z-.074]
+      face(top, a,b,c,d)
+      face(ink, d,c,[c[0],.026,c[2]],[0,.026,d[2]])
+      face(bronze, b,c,[c[0],.026,c[2]],[b[0],.026,b[2]])
+    }
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  geometry.computeVertexNormals()
+  const pointer = new T.Mesh(geometry,new T.MeshStandardMaterial({
+    vertexColors:true, side:T.DoubleSide, roughness:.48, metalness:.1
+  }))
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const ctx = canvas.getContext('2d')
+  const shade = ctx.createRadialGradient(64,64,0,64,64,64)
+  shade.addColorStop(0,'rgba(5,22,34,.55)')
+  shade.addColorStop(1,'rgba(5,22,34,0)')
+  ctx.fillStyle = shade
+  ctx.fillRect(0,0,128,128)
+  const shadow = new T.Mesh(new T.PlaneGeometry(.85,2),new T.MeshBasicMaterial({
+    map:new T.CanvasTexture(canvas), transparent:true, depthWrite:false
+  }))
+  shadow.rotation.x = -Math.PI/2
+  shadow.position.set(.025,-.009,-.03)
+  pointer.add(shadow)
+  return pointer
+}
+
+function edgeDistance(p, dx, dz, outline) {
+  let distance = Infinity
+  for (let i = 0; i < outline.length; i++) {
+    const [x,z] = outline[i]
+    const [u,v] = outline[(i+1)%outline.length]
+    const a = u-x, b = v-z
+    const cross = dx*b - dz*a
+    if (Math.abs(cross) < 1e-8) continue
+    const t = ((x-p.x)*b - (z-p.z)*a)/cross
+    const k = ((x-p.x)*dz - (z-p.z)*dx)/cross
+    if (t >= 0 && k >= 0 && k <= 1) distance = Math.min(distance,t)
+  }
+  return Math.max(0,distance-.16)
+}
 
 export class DirectionIndicator {
-  constructor(sceneManager) {
-    this.sceneManager = sceneManager;
-    this.arrow = null;
-    this.aimColor = 0xffffff;
+  constructor(scene) {
+    this.root = new T.Group()
+    this.root.visible = false
+    scene.add(this.root)
+    const ink = new T.MeshBasicMaterial({color:0x071923})
+    this.accent = new T.MeshBasicMaterial()
+    const ring = (inner,outer,y,material) => {
+      const m = new T.Mesh(new T.RingGeometry(inner,outer,64,1,-Math.PI/2+.45,Math.PI*2-.9),material)
+      m.rotation.x = -Math.PI/2
+      m.position.y = y
+      this.root.add(m)
+    }
+    ring(.135,.22,0,ink)
+    ring(.15,.202,.004,this.accent)
+    this.pointer = createPointer()
+    this.root.add(this.pointer)
+    this.dots = new T.InstancedMesh(new T.SphereGeometry(.04,10,6),new T.MeshBasicMaterial({
+      color:new T.Color('#fff1be').convertSRGBToLinear()
+    }),72)
+    this.dots.frustumCulled = false
+    this.root.add(this.dots)
+    this.matrix = new T.Matrix4()
   }
 
-  setAimColor(color) {
-    this.aimColor = color;
-  }
-
-  create() {
-    // Create arrow components
-    // Short pointer at the ball; the dotted path shows the full line
-    const arrowLength = 0.7;
-    const arrowHeadSize = 0.14;
-
-    // Create arrow body
-    const bodyGeometry = new THREE.CylinderGeometry(0.04, 0.04, arrowLength, 8);
-    bodyGeometry.rotateX(Math.PI / 2); // Make it point forward (z-axis)
-    bodyGeometry.translate(0, 0, arrowLength / 2); // Move center to base of arrow
-
-    // Create arrow head
-    const headGeometry = new THREE.ConeGeometry(arrowHeadSize, arrowHeadSize * 2.0, 16);
-    headGeometry.rotateX(Math.PI / 2); // Make it point forward
-    headGeometry.translate(0, 0, arrowLength); // Position at end of body
-
-    // Arrow material
-    const arrowMaterial = new THREE.MeshStandardMaterial({
-      color: 0xff0000,
-      transparent: true,
-      opacity: 0.7
-    });
-
-    try {
-      // Create arrow with merged geometry if BufferGeometryUtils is available
-      if (typeof THREE.BufferGeometryUtils !== 'undefined' &&
-        typeof THREE.BufferGeometryUtils.mergeBufferGeometries === 'function') {
-
-        const combinedGeometry = THREE.BufferGeometryUtils.mergeBufferGeometries([
-          bodyGeometry,
-          headGeometry
-        ]);
-
-        this.arrow = new THREE.Mesh(combinedGeometry, arrowMaterial);
-      } else {
-        // If BufferGeometryUtils is not available, create a group
-        this.arrow = new THREE.Group();
-
-        const bodyMesh = new THREE.Mesh(bodyGeometry, arrowMaterial);
-        const headMesh = new THREE.Mesh(headGeometry, arrowMaterial);
-
-        this.arrow.add(bodyMesh);
-        this.arrow.add(headMesh);
-      }
-
-      this.arrow.visible = false; // Initially hidden
-      this.sceneManager.add(this.arrow);
-
-    } catch (error) {
-      console.error("Error creating direction indicator:", error);
-
-      // Basic fallback arrow
-      const basicArrowGeometry = new THREE.CylinderGeometry(0.02, 0.02, arrowLength, 8);
-      basicArrowGeometry.rotateX(Math.PI / 2);
-      this.arrow = new THREE.Mesh(basicArrowGeometry, arrowMaterial);
-      this.arrow.visible = false;
-      this.sceneManager.add(this.arrow);
+  update(p, angle, length, color, outline) {
+    if (!p) return this.hide()
+    this.root.visible = true
+    this.root.position.set(p.x,Math.max(.018,p.y-.058),p.z)
+    this.root.rotation.y = angle
+    this.accent.color.setHex(color)
+    const limit = Math.min(length,edgeDistance(p,Math.sin(angle),Math.cos(angle),outline))
+    const size = Math.min(pointerLength,Math.max(.24,limit-.24))
+    this.pointer.scale.setScalar(size/pointerLength)
+    this.pointer.position.set(0,.015,.24+size/2)
+    let count = 0
+    for (let d = pointerLength+.84; d <= limit && count < 72; d += .245) {
+      const scale = 1-.55*d/limit
+      this.matrix.makeScale(scale,scale,scale).setPosition(0,.012,d)
+      this.dots.setMatrixAt(count++,this.matrix)
     }
-
-    return this.arrow;
-  }
-
-  update(ballPosition, directionData, isSwingFeedback = false) {
-    if (!this.arrow) return;
-
-    // Position arrow at the ball's current position
-    this.arrow.position.set(ballPosition.x, 0.1, ballPosition.z); // Slightly above ground
-
-    // Use orientation data to set arrow direction
-    const angle = Math.atan2(directionData.x, directionData.z);
-    this.arrow.rotation.y = angle;
-
-    // Calculate magnitude of direction
-    const magnitude = Math.sqrt(
-      directionData.x * directionData.x +
-      directionData.y * directionData.y +
-      directionData.z * directionData.z
-    );
-
-    // Map power to arrow length (scale)
-    const minScale = 0.5;
-    const maxScale = 3.0;
-    // If swing feedback, magnitude is already scaled nicely by UIManager
-    let powerScale = isSwingFeedback ? Math.min(magnitude, maxScale) : 1.0;
-
-    if (!isSwingFeedback) {
-      // Normal aiming mode - keep constant length or slight pulse?
-      // User requested pulse.
-      const time = Date.now() / 500;
-      const pulse = 1.0 + Math.sin(time) * 0.1;
-      powerScale = pulse;
-    }
-
-    // Apply scale
-    if (this.arrow instanceof THREE.Group) {
-      this.arrow.scale.set(1, 1, powerScale);
-    } else {
-      this.arrow.scale.z = powerScale;
-    }
-
-    // Make arrow visible
-    this.arrow.visible = true;
-
-    // Update visuals based on mode
-    const opacity = isSwingFeedback ? 1.0 : 0.75;
-    const color = isSwingFeedback ? 0x00ff00 : this.aimColor; // Green for swing, player's color for aim
-
-    this.updateMaterial(color, opacity);
-  }
-
-  updateMaterial(color, opacity) {
-    if (this.arrow.material) {
-      this.arrow.material.color.setHex(color);
-      this.arrow.material.opacity = opacity;
-    } else if (this.arrow.children) {
-      this.arrow.children.forEach(child => {
-        if (child.material) {
-          child.material.color.setHex(color);
-          child.material.opacity = opacity;
-        }
-      });
-    }
+    this.dots.count = count
+    this.dots.instanceMatrix.needsUpdate = true
   }
 
   hide() {
-    if (this.arrow) {
-      this.arrow.visible = false;
-    }
-  }
-
-  show() {
-    if (this.arrow) {
-      this.arrow.visible = true;
-    }
-  }
-
-  remove() {
-    if (this.arrow) {
-      this.sceneManager.remove(this.arrow);
-      this.arrow = null;
-    }
+    this.root.visible = false
   }
 }

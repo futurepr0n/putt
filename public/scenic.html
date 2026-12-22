@@ -1,0 +1,133 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scenic Greens · Pocket Mini Golf</title>
+<style>
+body{margin:0;background:#103944;color:#ffefca;font:16px system-ui}
+canvas{display:block}
+header,nav{position:fixed;left:5vw;z-index:1}
+header{top:5vh;pointer-events:none}
+small{letter-spacing:.2em;font-weight:bold;color:#83e3cb}
+h1{font:italic bold clamp(28px,5vw,70px) Georgia;margin:.2em 0}
+nav{bottom:2vh;display:flex;flex-wrap:wrap;gap:6px;width:90vw;align-items:center}
+label{display:grid;font-size:13px;background:#103944cc;padding:4px 8px;border-radius:10px}
+input{width:110px;accent-color:#83e3cb}
+@media(max-width:600px){a,button,select{padding:7px;font-size:12px}header{top:2vh}input{width:78px}}
+a,button,select{display:inline-block;padding:12px;border:1px solid #ffefca;border-radius:24px;color:inherit;background:#103944;text-decoration:none;font:bold 14px system-ui;cursor:pointer}
+[aria-current=true],button:hover{background:#ffefca;color:#103944}
+</style>
+<header><small>POCKET MINI GOLF / STUDIES</small><h1></h1></header>
+<nav><a href="?hole=1">01 Mill</a> <a href="?hole=2">02 Garden</a> <a href="?hole=3">03 Harbor</a> <a href="?hole=4">04 Park</a>
+<select id="holes" aria-label="Practice hole"></select>
+<button id="view">Tee view</button>
+<label><span id="aimLabel">Aim</span><input id="aim" type="range" min="-180" max="180" step=".5" value="0"></label>
+<label><span id="powerLabel">Power</span><input id="power" type="range" min="1" max="100" value="78"></label>
+<button id="putt">Putt</button><button id="reset">Reset</button></nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+<script type="module">
+import {tours} from './js/course/Tours.js'
+import {DirectionIndicator} from './js/ui/DirectionIndicator.js'
+import {predictedDistance} from './js/ui/ShotEffects.js'
+import {CourseManager} from './js/course/CourseManager.js'
+import {PhysicsManager} from './js/core/PhysicsManager.js'
+import {frameShot} from './js/core/ShotView.js'
+const params=new URLSearchParams(location.search)
+const index=Math.max(0,['1','2','3','4'].indexOf(params.get('hole')))
+const theme=Object.keys(tours)[index]
+const tour=tours[theme]
+const number=Math.min(9,Math.max(1,parseInt(params.get('n'),10)||1))
+const hole=tour.holes[number-1]
+const picker=document.querySelector('#holes')
+tour.holes.forEach((h,i)=>picker.add(new Option(`${i+1} · ${h.name} · Par ${h.par}`,i+1)))
+picker.value=number
+picker.onchange=()=>{
+ params.delete('aim')
+ params.delete('power')
+ params.set('n',picker.value)
+ location.search=params
+}
+document.querySelectorAll('a')[index].setAttribute('aria-current','true')
+document.querySelector('small').textContent=`${tour.name.toUpperCase()} / ${number} OF 9 · PAR ${hole.par}`
+document.querySelector('h1').textContent=hole.name
+const T=THREE, scene=new T.Scene(), physics=new PhysicsManager()
+const renderer=new T.WebGLRenderer({antialias:true,alpha:true})
+renderer.outputEncoding=T.sRGBEncoding
+renderer.shadowMap.enabled=true
+renderer.shadowMap.type=T.PCFSoftShadowMap
+document.body.append(renderer.domElement)
+const course=new CourseManager(scene,physics)
+course.createCourse(theme,hole)
+const sun=new T.DirectionalLight(0xffedcb,1.05)
+sun.position.set(-6,14,-7)
+sun.castShadow=true
+sun.shadow.mapSize.set(2048,2048)
+Object.assign(sun.shadow.camera,{left:-11,right:11,top:11,bottom:-11})
+sun.shadow.normalBias=.015
+scene.add(sun,new T.HemisphereLight(0xfffaff,0xaacccc,.65))
+course.spawnBall('practice',0xffffff)
+course.setActiveBall('practice')
+const target=new T.Vector3()
+const guide=new DirectionIndicator(scene)
+const get=id=>document.getElementById(id)
+const aim=get('aim'), putt=get('putt'), view=get('view')
+let camera,tee=params.has('tee'),last=0,rolling=false,elapsed=0
+aim.value=hole.teeAngle ?? hole.aim ?? Math.atan2(hole.cup[0]-hole.tee[0],hole.cup[1]-hole.tee[1])*180/Math.PI
+const power=get('power')
+if(params.has('aim')) aim.value=params.get('aim')
+if(params.has('power')) power.value=params.get('power')
+function readouts(){
+ get('aimLabel').textContent='Aim '+(aim.valueAsNumber>0?'+':'')+aim.value+'°'
+ get('powerLabel').textContent='Power '+power.value+'%'
+}
+aim.oninput=power.oninput=readouts
+readouts()
+const angle=()=>Number(aim.value)*Math.PI/180
+function resize(){
+ const ratio=innerWidth/innerHeight,h=Math.max(19,17/ratio)/2
+ renderer.setSize(innerWidth,innerHeight)
+ camera=tee?new T.PerspectiveCamera(theme==='twilight'?68:58,ratio,.01,80):new T.OrthographicCamera(-h*ratio,h*ratio,h,-h,.1,90)
+ if(tee) frameShot(camera,target,course.getBallPosition(),angle(),10)
+ else {
+   camera.position.set(...(hole.overview ?? [11,19,-20]))
+   camera.lookAt(0,0,0)
+ }
+ document.querySelector('header').hidden=tee
+ params.set('hole',index+1)
+ if(tee) params.set('tee','1')
+ else params.delete('tee')
+ history.replaceState(null,'','?'+params)
+ document.querySelectorAll('nav a').forEach((a,i)=>a.href='?hole='+(i+1)+(tee?'&tee=1':''))
+ view.textContent=tee?'Overview':'Tee view'
+}
+resize()
+window.onresize=resize
+view.onclick=()=>{tee=!tee;resize()}
+get('reset').onclick=()=>location.reload()
+putt.onclick=()=>{
+ if(rolling || course.checkBallInHole()) return
+ course.puttBall(angle(),power.valueAsNumber/100)
+ elapsed=0
+ rolling=aim.disabled=power.disabled=putt.disabled=true
+}
+renderer.setAnimationLoop(t=>{
+ const dt=Math.min(.08,(t-last)/1000)
+ last=t
+ if(dt>0) physics.update(dt)
+ course.update(t)
+ const p=course.getBallPosition()
+ if(rolling && course.checkBallInHole()){
+   putt.textContent='Holed!'
+   rolling=false
+ }else if(rolling && (elapsed+=dt)>.6 && course.allBallsAtRest()){
+   course.stopBall()
+   aim.value=Math.atan2(course.hole.holeCenterX-p.x,course.hole.holeCenterZ-p.z)*180/Math.PI
+   readouts()
+   rolling=aim.disabled=power.disabled=putt.disabled=false
+ }
+ if(putt.disabled) guide.hide()
+ else guide.update(p,angle(),predictedDistance(power.valueAsNumber/100),0xffffff,course.scenery.outline)
+ if(tee) frameShot(camera,target,p,angle(),dt)
+ course.scenery.reveal(tee?camera:null,p)
+ renderer.render(scene,camera)
+})
+</script>

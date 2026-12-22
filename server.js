@@ -53,6 +53,8 @@ app.get('/', (req, res) => {
 });
 
 app.get('/create-room', (req, res) => {
+  const { theme = 'mill' } = req.query;
+  if (!['mill', 'garden', 'harbor', 'twilight'].includes(theme)) return res.status(400).send('Unknown course');
   // Check if we've reached the maximum number of rooms
   if (gameRooms.size >= config.maxRooms) {
     // Clean up expired rooms first
@@ -66,6 +68,7 @@ app.get('/create-room', (req, res) => {
   
   const roomId = uuidv4().substring(0, 8); // Create a shorter room ID
   gameRooms.set(roomId, { 
+    theme,
     createdAt: Date.now(),
     connections: 0,
     roster: new Map(),
@@ -76,6 +79,12 @@ app.get('/create-room', (req, res) => {
   });
   
   res.redirect(`/game.html?room=${roomId}`);
+});
+
+app.get('/rooms/:id', (req, res) => {
+  const room = gameRooms.get(req.params.id);
+  if (!room) return res.status(404).json({ error: 'Room not found' });
+  res.json({ theme: room.theme });
 });
 
 app.get('/rooms', (req, res) => {
@@ -322,7 +331,7 @@ setInterval(cleanupExpiredRooms, 60 * 60 * 1000);
 
 // Start the server
 const PORT = config.port;
-http.listen(PORT, () => {
+http.listen(PORT, process.env.HOST, () => {
   console.log(`Mini Golf Server running on http://localhost:${PORT}`);
   console.log(`Game configured for domain: ${config.protocol}://${config.domain}`);
 });

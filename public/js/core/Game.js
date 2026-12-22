@@ -1,3 +1,4 @@
+import { tours } from '../course/Tours.js';
 import { SceneManager } from './SceneManager.js';
 import { PhysicsManager } from './PhysicsManager.js';
 import { SocketManager } from './SocketManager.js';
@@ -9,7 +10,10 @@ import { unlockAudioOnGesture, playPuttClick, playLipOut } from '../utils/Sound.
 
 // Phases of play: waiting (no one can shoot) → aiming → rolling → (sinking) → next turn
 export class Game {
-  constructor(roomId) {
+  constructor(roomId, theme) {
+    this.theme = theme;
+    this.tour = tours[theme];
+    this.pars = this.tour.holes.map(hole => hole.par);
     this.roomId = roomId;
     this.currentCourse = 0;
     this.phase = 'waiting';
@@ -54,7 +58,7 @@ export class Game {
   }
 
   get par() {
-    return gameConfig.coursePars[this.currentCourse] || 3;
+    return this.pars[this.currentCourse];
   }
 
   animate(time) {
@@ -77,7 +81,7 @@ export class Game {
     }
 
     if (this.sceneManager && this.sceneManager.renderer) {
-      this.sceneManager.render(dt);
+      this.sceneManager.render(dt, this.courseManager?.scenery, this.courseManager?.getBallPosition());
     }
   }
 
@@ -86,10 +90,11 @@ export class Game {
   startHole() {
     this.phase = 'waiting';
     this.activeId = null;
-    this.courseManager.createCourse(this.currentCourse, this.par);
+    const hole = this.tour.holes[this.currentCourse];
+    this.courseManager.createCourse(this.theme, hole);
     this.players.startHole(this.currentCourse);
-    this.uiManager.updateCourseInfo(this.currentCourse + 1, gameConfig.totalCourses, this.par);
-    this.sceneManager.focusOn(this.courseManager.tee.getPosition(), 0);
+    this.uiManager.updateCourseInfo(this.currentCourse + 1, this.pars.length, this.par, this.tour.name, hole.name);
+    this.sceneManager.focusOn(this.courseManager.tee.getPosition(), (hole.teeAngle ?? 0) * Math.PI / 180);
     this.advanceTurn();
   }
 
@@ -104,12 +109,12 @@ export class Game {
     this.notify('hole_complete', `Hole ${this.currentCourse + 1} complete`);
 
     setTimeout(() => {
-      this.currentCourse++;
-      if (this.currentCourse < gameConfig.totalCourses) {
+      if (this.currentCourse + 1 < this.pars.length) {
+        this.currentCourse++;
         this.startHole();
       } else {
         this.phase = 'game_over';
-        const pars = gameConfig.coursePars.slice(0, gameConfig.totalCourses);
+        const pars = this.pars;
         const standings = this.players.standings(pars);
         this.uiManager.showGameComplete(standings, pars);
         this.emitTurn();
@@ -148,8 +153,7 @@ export class Game {
     this.courseManager.setActiveBall(next.id);
     this.phase = 'aiming';
 
-    this.aimAtHole();
-    this.uiManager.setAimColor(next.color);
+    this.aimAtHole(next.teedOff ? undefined : this.tour.holes[this.currentCourse].teeAngle);
     this.uiManager.setTurnBanner(next, next.teedOff ? `Stroke ${next.strokes + 1}` : 'On the tee');
     this.uiManager.showMessage(`${next.name}, you're up`);
     this.sceneManager.focusOn(this.courseManager.getBallPosition(), this.aimAngle);
@@ -172,7 +176,7 @@ export class Game {
   }
 
   refreshScoreboard() {
-    this.uiManager.updateScoreboard(this.players.list(), this.activeId, this.currentCourse, gameConfig.coursePars);
+    this.uiManager.updateScoreboard(this.players.list(), this.activeId, this.currentCourse, this.pars);
   }
 
   notify(state, message, to, attemptId) {
@@ -202,6 +206,7 @@ export class Game {
     }
     if (data.attemptId) this.seenShots.add(data.attemptId);
 
+    this.sceneManager.focusOn(lie, this.shotLine(data), false);
     this.players.recordStroke(player.id);
     playPuttClick(power);
     this.uiManager.effects.startTrail(player.color);
@@ -216,6 +221,7 @@ export class Game {
   updateShot() {
     const cm = this.courseManager;
 
+    if (this.phase === 'aiming') this.sceneManager.followTarget(cm.getBallPosition());
     if (this.phase === 'rolling') {
       if (cm.checkBallInHole()) {
         this.phase = 'sinking';
@@ -286,8 +292,8 @@ export class Game {
     return Math.atan2(hole.holeCenterX - ballPos.x, hole.holeCenterZ - ballPos.z);
   }
 
-  aimAtHole() {
-    const angle = this.getAngleToHole();
+  aimAtHole(teeAngle) {
+    const angle = teeAngle === undefined ? this.getAngleToHole() : teeAngle * Math.PI / 180;
     if (angle === null) return;
     this.aimAngle = angle;
     this.aimAnchor = angle;
@@ -300,7 +306,6 @@ export class Game {
   }
 
   refreshAimArrow(angle = this.aimAngle) {
-    this.uiManager.updateDirectionArrow({ x: Math.sin(angle), y: 0, z: Math.cos(angle) });
     const player = this.players.get(this.activeId);
     if (player && this.phase === 'aiming') {
       // Aim line runs a little past the cup so you can read the line through it
@@ -384,6 +389,9 @@ export class Game {
 
     sm.on('swing_data', (data) => {
       if (!this.isActiveInput(data) || (data.turnId && data.turnId !== this.turnId)) return;
+      if (data.scheme === 'pro') {
+        this.sceneManager.focusOn(this.courseManager.getBallPosition(), this.shotLine(data), false);
+      }
       this.uiManager.updateSwingVisuals(data);
     });
 

@@ -117,9 +117,6 @@ export class Ball {
   }
   
   createPhysics(x, y, z) {
-    // Create ball physics material
-    const ballPhysMaterial = new CANNON.Material('ballMaterial');
-    
     // Physics body with improved parameters
     this.ballBody = new CANNON.Body({ 
       mass: 0.15,
@@ -128,7 +125,7 @@ export class Ball {
       allowSleep: true,
       sleepSpeedLimit: 0.05,
       sleepTimeLimit: 1,
-      material: ballPhysMaterial
+      material: this.physicsManager.ballMaterial
     });
     
     // Add sphere shape

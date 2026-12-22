@@ -1,8 +1,6 @@
 const THREE = window.THREE;
 import { gameConfig } from '../config/gameConfig.js';
 
-const MAX_PATH_DOTS = 80;
-const PATH_SPACING = 0.22;
 const TRAIL_LENGTH = 36;
 const CONFETTI_COUNT = 160;
 
@@ -14,7 +12,7 @@ export function predictedDistance(power) {
   return (v * v) / (2 * gameConfig.green.effectiveDecel);
 }
 
-// Dotted aim/power path, rolling-ball trail and holed-out confetti
+// Rolling-ball trail and holed-out confetti
 export class ShotEffects {
   constructor(sceneManager) {
     this.sceneManager = sceneManager;
@@ -23,47 +21,12 @@ export class ShotEffects {
   }
 
   init() {
-    const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false });
-    this.path = new THREE.InstancedMesh(new THREE.CircleGeometry(0.035, 12), dotMat, MAX_PATH_DOTS);
-    this.path.count = 0;
-    this.path.frustumCulled = false;
-    this.sceneManager.add(this.path);
-
     const trailMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false });
     this.trail = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 8, 6), trailMat, TRAIL_LENGTH);
     this.trail.count = 0;
     this.trail.frustumCulled = false;
     this.sceneManager.add(this.trail);
     this.trailPoints = [];
-  }
-
-  // Dots from the ball along the aim angle, stopping at the course edge
-  showPath(ballPos, angle, length, color) {
-    if (!ballPos) return;
-    const { width, length: courseLength } = gameConfig.courseSize;
-    const dx = Math.sin(angle), dz = Math.cos(angle);
-    const n = Math.min(MAX_PATH_DOTS, Math.floor(length / PATH_SPACING));
-    let count = 0;
-    for (let i = 1; i <= n; i++) {
-      const x = ballPos.x + dx * i * PATH_SPACING;
-      const z = ballPos.z + dz * i * PATH_SPACING;
-      if (Math.abs(x) > width / 2 - 0.05 || Math.abs(z) > courseLength / 2 - 0.05) break;
-      // Shrink dots toward the end so the predicted stop point reads clearly
-      const s = 1 - 0.5 * (i / Math.max(n, 1));
-      this.dummy.position.set(x, 0.006, z);
-      this.dummy.rotation.set(-Math.PI / 2, 0, 0);
-      this.dummy.scale.set(s, s, s);
-      this.dummy.updateMatrix();
-      this.path.setMatrixAt(count++, this.dummy.matrix);
-    }
-    this.path.count = count;
-    this.path.instanceMatrix.needsUpdate = true;
-    this.path.material.color.setHex(color);
-    this.path.visible = true;
-  }
-
-  hidePath() {
-    this.path.visible = false;
   }
 
   startTrail(color) {
